@@ -333,6 +333,14 @@ def simulate_sampled_ofdma_frame(
         tie_breaker_seed=config.seed + 1 + frame_index * 1009,
     )
     channel = schedule.channel
+    if channel.config != config:
+        raise ValueError(
+            "channel realization must be built from the same OFDM link configuration"
+        )
+    if channel.receiver_site_positions_m.shape[0] != config.receiver_site_count:
+        raise ValueError(
+            "channel receiver-site count does not match the OFDM link configuration"
+        )
     rng = np.random.default_rng(config.seed + 101 + frame_index * 104729)
 
     fft_size = channel.fft_size
