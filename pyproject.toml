@@ -23,6 +23,7 @@ wireless-waveform-sim = "wireless_simulator.waveform_cli:main"
 wireless-capacity = "wireless_simulator.capacity_cli:main"
 wireless-tdma-frame = "wireless_simulator.tdma_cli:main"
 wireless-ofdma-grid = "wireless_simulator.ofdma_cli:main"
+wireless-ofdma-adaptive = "wireless_simulator.adaptive_ofdma_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
