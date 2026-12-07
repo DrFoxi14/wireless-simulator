@@ -104,3 +104,18 @@ def test_required_bandwidth_and_spectral_efficiency_are_finite_for_reference_cas
         "required_bandwidth_as_one_continuous_carrier_hz"
     ])
     assert result.required_spectral_efficiency_bps_hz > 0
+
+
+def test_capacity_summary_is_strict_json_safe_when_capacity_is_zero():
+    config = CapacityConfig(
+        microphones=5000,
+        channel_bandwidth_hz=10_000.0,
+        audio_bitrate_bps=1_000_000.0,
+        packet_interval_ms=1.0,
+        tdma_guard_us_per_packet=2.0,
+    )
+    summary = evaluate_capacity(config).summary()
+
+    encoded = json.dumps(summary, allow_nan=False)
+    assert '"nominal_total_bandwidth_hz": null' in encoded
+    assert '"required_bandwidth_as_one_continuous_carrier_hz": null' in encoded
