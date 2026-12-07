@@ -90,7 +90,7 @@ class CapacityResult:
     net_payload_capacity_bps: float
     net_spectral_efficiency_bps_hz: float
     required_spectral_efficiency_bps_hz: float
-    scheme_results: dict[str, dict[str, int | float | bool | str]]
+    scheme_results: dict[str, dict[str, int | float | bool | str | None]]
 
     def summary(self) -> dict[str, Any]:
         return {
