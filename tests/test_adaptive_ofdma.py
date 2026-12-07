@@ -108,11 +108,28 @@ def test_low_receive_power_causes_no_usable_cqi_or_delivered_packets():
     assert result.missed_deadline_microphones == 12
 
 
-def test_more_users_than_resource_capacity_produces_explicit_deadline_misses():
+@pytest.mark.parametrize(
+    ("bandwidth_hz", "expected_completed", "expected_units"),
+    [
+        (6_000_000.0, 58, 1056),
+        (8_000_000.0, 78, 1408),
+    ],
+)
+def test_full_scale_reference_schedules_packet_deadlines(
+    bandwidth_hz, expected_completed, expected_units
+):
     result = schedule_adaptive_ofdma_frame(
-        small_config(microphones=1000, cqi_estimation_error_db_rms=0.0)
+        small_config(
+            microphones=1000,
+            channel_bandwidth_hz=bandwidth_hz,
+            cqi_estimation_error_db_rms=0.0,
+        )
     )
 
-    assert result.scheduled_microphones < 1000
-    assert result.missed_deadline_microphones > 0
-    assert result.usable_resource_units == 1408
+    assert result.scheduled_microphones == expected_completed
+    assert result.missed_deadline_microphones == 1000 - expected_completed
+    assert result.usable_resource_units == expected_units
+    assert result.allocated_resource_units == expected_units
+    assert result.successful_resource_units == expected_units
+    assert result.failed_resource_units == 0
+    assert result.resource_units_per_microphone_ideal == 18
