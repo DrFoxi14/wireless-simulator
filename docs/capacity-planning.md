@@ -258,7 +258,7 @@ Reference: [ETSI TR 103 450 V1.2.1, clause 7.2.8 and Table 1](https://www.etsi.o
 
 The implementation in `ofdma_channel.py` currently assumes:
 - one to sixteen receive sites on a deterministic, evenly spaced grid inside the rectangular hall;
-- each microphone is assigned a stable primary site using the highest median true resource-block SNR;
+- each microphone is assigned a stable primary site using the highest median estimated resource-block SNR, including configured CQI estimation error;
 - uniformly distributed portable positions;
 - log-distance path loss referenced to free-space Friis loss at one metre;
 - configurable log-normal shadowing;
