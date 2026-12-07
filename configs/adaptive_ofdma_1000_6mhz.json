@@ -14,6 +14,7 @@
   "cyclic_prefix_us": 4.7,
   "edge_guard_fraction": 0.1,
   "subcarriers_per_resource_block": 12,
+  "pilot_spacing_subcarriers": 6,
   "tdd_switch_guard_us": 20,
   "carrier_frequency_hz": 600000000,
   "tx_power_dbm": 10,
