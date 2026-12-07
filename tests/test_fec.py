@@ -8,6 +8,7 @@ from wireless_simulator.fec import (
     crc16_ccitt_false,
     verify_crc16,
     viterbi_decode_rate_matched,
+    viterbi_decode_rate_matched_soft,
 )
 
 
@@ -91,3 +92,63 @@ def test_rate_match_mask_has_exact_count_and_one_observation_per_step():
 def test_crc_rejects_non_binary_values_without_integer_wraparound(invalid_bits):
     with pytest.raises(ValueError):
         crc16_ccitt_false(invalid_bits)
+
+
+
+def test_soft_viterbi_decodes_noiseless_llrs():
+    rng = np.random.default_rng(4451)
+    packet = rng.integers(0, 2, size=257, dtype=np.uint8)
+    steps = packet.size + 6
+    encoded, mask, coded_length = convolutional_encode_rate_matched(
+        packet,
+        2 * steps,
+    )
+    llrs = 10.0 * (1.0 - 2.0 * encoded[:coded_length].astype(float))
+
+    decoded = viterbi_decode_rate_matched_soft(
+        llrs,
+        packet.size,
+        mask,
+    )
+    np.testing.assert_array_equal(decoded, packet)
+
+
+def test_soft_viterbi_uses_reliability_when_hard_viterbi_fails():
+    packet = np.zeros(80, dtype=np.uint8)
+    alternate_packet = packet.copy()
+    alternate_packet[0] = 1
+    steps = packet.size + 6
+
+    encoded, mask, coded_length = convolutional_encode_rate_matched(
+        packet,
+        2 * steps,
+    )
+    alternate_encoded, _, _ = convolutional_encode_rate_matched(
+        alternate_packet,
+        2 * steps,
+    )
+    reference = encoded[:coded_length]
+    alternate = alternate_encoded[:coded_length]
+    differing = np.flatnonzero(reference != alternate)
+    assert differing.size == 10
+
+    received = reference.copy()
+    weak_positions = differing[:6]
+    received[weak_positions] = alternate[weak_positions]
+    llrs = 10.0 * (1.0 - 2.0 * received.astype(float))
+    llrs[weak_positions] = 0.1 * (
+        1.0 - 2.0 * received[weak_positions].astype(float)
+    )
+
+    hard_decoded = viterbi_decode_rate_matched(
+        received,
+        packet.size,
+        mask,
+    )
+    soft_decoded = viterbi_decode_rate_matched_soft(
+        llrs,
+        packet.size,
+        mask,
+    )
+    assert not np.array_equal(hard_decoded, packet)
+    np.testing.assert_array_equal(soft_decoded, packet)
