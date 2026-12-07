@@ -78,3 +78,16 @@ def test_rate_match_mask_has_exact_count_and_one_observation_per_step():
     assert mask.shape == (100, 2)
     assert int(np.count_nonzero(mask)) == 145
     assert np.all(np.sum(mask, axis=1) >= 1)
+
+
+@pytest.mark.parametrize(
+    "invalid_bits",
+    [
+        np.asarray([0, 256]),
+        np.asarray([0, -1]),
+        np.asarray([0, 0.5]),
+    ],
+)
+def test_crc_rejects_non_binary_values_without_integer_wraparound(invalid_bits):
+    with pytest.raises(ValueError):
+        crc16_ccitt_false(invalid_bits)
