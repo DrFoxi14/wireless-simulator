@@ -26,23 +26,28 @@
 - Explicit audio bitrate, packet headers, transport overhead, FEC, PHY overhead, uplink allocation and engineering reserve.
 - Reproducible 1,000-microphone / 6 MHz reference scenario and CLI tools.
 
-## v0.4 — Waveform-level WMAS/OFDM scheduler (next)
+## v0.4 — Frequency-selective channel and adaptive OFDMA (implemented, resource-level)
 
-- Map the tested deterministic TDMA frame and OFDMA resource grid onto sampled complex-baseband bursts.
-- Model pilot positions, cyclic prefix, measured indoor multipath and frequency-selective fading.
-- Add channel quality feedback, adaptive MCS and frequency-aware resource assignment.
-- Model deterministic frame structure, TDD direction split and RF guard intervals.
-- OFDM numerology, subcarrier/resource-block allocation, pilot and cyclic-prefix modelling.
-- Device timing advance, CFO/sample-clock tracking and channel-aware MCS.
-- Reproducible load, outage, packet error and latency curves at 32, 64, 128, 256, 500 and 1,000 devices.
+- Indoor tapped-delay channel with 4 μs event-hall reference delay, frequency-selective fading and per-resource-block CQI.
+- Configurable CQI estimation error and MCS selection by user/resource block.
+- Adaptive resource-grid scheduler that records useful delivery, failed CQI-driven allocations and packet deadline misses.
+- Reproducible 6 MHz and 8 MHz configurations with per-user and per-resource-block CSV output.
 
-## v0.5 — Audio transport and quality
+## v0.5 — Sampled waveform-level WMAS/OFDM scheduler (next)
+
+- Map the tested deterministic TDMA frame and adaptive OFDMA grid onto sampled complex-baseband bursts.
+- Add IFFT/FFT, explicit pilot resource elements, cyclic-prefix insertion/removal and channel estimation.
+- Model feedback latency, channel aging, CFO/sample-clock tracking and frequency hopping.
+- Compare pilot-derived CQI with the current idealized/noisy CQI abstraction.
+- Add time-varying frequency-selective fading, packet error and outage curves at 32, 64, 128, 256, 500 and 1,000 devices.
+
+## v0.6 — Audio transport and quality
 
 - Packetization, audio codec integration, FEC encoder/decoder and interleaving.
 - Jitter buffers, packet erasures, retransmissions, and end-to-end latency accounting.
 - Per-channel audio quality metrics and synchronized multichannel playback analysis.
 
-## v0.6 — Distributed radio and hardware-in-the-loop
+## v0.7 — Distributed radio and hardware-in-the-loop
 
 - Multiple coordinated base stations/carriers and spatial reuse.
 - AP fronthaul bandwidth, synchronization, jitter and loss model.
