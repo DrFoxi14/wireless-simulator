@@ -112,10 +112,10 @@ class OFDMAChannelRealization:
         )
 
     @property
-    def coherence_bandwidth_approx_hz(self) -> float:
+    def coherence_bandwidth_approx_hz(self) -> float | None:
         maximum_realized_delay_us = float(self.tap_delays_us[-1])
         if maximum_realized_delay_us <= 0.0:
-            return float("inf")
+            return None
         return 1.0 / (maximum_realized_delay_us * 1e-6)
 
     def summary(self) -> dict[str, Any]:
@@ -135,7 +135,7 @@ class OFDMAChannelRealization:
             "resource_block_to_coherence_bandwidth_ratio": (
                 self.resource_block_bandwidth_hz
                 / self.coherence_bandwidth_approx_hz
-                if isfinite(self.coherence_bandwidth_approx_hz)
+                if self.coherence_bandwidth_approx_hz is not None
                 else 0.0
             ),
             "cyclic_prefix_covers_configured_max_delay": (
