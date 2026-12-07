@@ -332,3 +332,27 @@ The generated `summary.json`, `users.csv`, `channel_quality.csv`, and `resource_
 The output reports **resource-level simulation results only**. It does not yet model FFT/IFFT samples, explicit pilot resource elements, pilot-based channel estimation, feedback latency, channel aging, Doppler, frequency hopping, time-varying interference, receiver blocking, or external co-channel systems. The next step is to move this same scheduler into a sampled complex-baseband OFDM chain and compare predicted CQI against pilot-derived CQI.
 
 ETSI explicitly identifies adaptive subcarrier assignment from fast channel feedback or subcarrier frequency hopping as desirable for OFDMA robustness, while noting that this increases system complexity. See [ETSI TR 103 450, clause 7.2.6.4](https://www.etsi.org/deliver/etsi_tr/103400_103499/103450/01.02.01_60/tr_103450v010201p.pdf#page=18).
+
+
+## Sampled complex-baseband OFDM receiver with pilot estimation
+
+The command `wireless-ofdma-waveform` runs the adaptive OFDMA schedule through an actual sampled complex-baseband chain:
+
+`resource grid → QAM and pilots → IFFT → cyclic prefix → per-portable tapped-delay channel → AWGN → CP removal → FFT → LS pilot estimates → frequency interpolation → equalization → QAM decisions`.
+
+The 6/8 MHz reference cases use a 512-point FFT at 7.68 Msamples/s with 15 kHz subcarrier spacing. Each 12-subcarrier resource block uses pilot positions 0, 6 and 11; the remaining nine resource elements carry QAM data. The scheduler accounts for the pilot overhead before deciding whether a 639-bit audio packet can fit in the frame. Each portable is assigned at most one resource block per OFDM symbol and uses its configured transmitter power on that block.
+
+The tapped-delay channel uses sample-quantized delays shared by the CQI model and time-domain convolution. The receiver removes the configured cyclic prefix, performs the FFT, estimates the complex channel at known pilot REs using `H_hat = Y/P`, linearly interpolates between pilot locations within the resource block, equalizes data symbols and measures raw uncoded BER, EVM and channel-estimation NMSE against the simulator's true channel.
+
+Run the reference cases:
+
+```bash
+wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_6mhz.json --out results/ofdma-waveform-6mhz
+wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz.json --out results/ofdma-waveform-8mhz
+```
+
+Each run writes `summary.json`, `users.csv`, `resource_block_estimates.csv` and `resource_grid.csv`. The output separates scheduler packet completion from the receiver's uncoded data-symbol errors. The FEC code rate is still only a capacity-budget factor; no FEC encoder/decoder is implemented.
+
+**Important boundary:** the CQI scheduler uses a noisy statistical channel estimate. Pilot-derived channel estimates are measured independently in the sampled receiver and compared with the true channel, but are not yet fed back into a subsequent scheduling frame. Portables are perfectly synchronized; residual CFO, phase noise, timing misalignment, Doppler, feedback delay, antenna effects, external co-channel signals, receiver blocking, PA/ADC effects and audio codec quality are not modeled. This is a research PHY prototype, not a compliant WMAS implementation or hardware-validation result.
+
+The receiver follows the conventional OFDM channel-estimation approach: least-squares estimates at known pilot resource elements and interpolation across the resource block. See [IIT Madras OFDM notes](https://www.ee.iitm.ac.in/uday/notes/wsd/ofdm.html) and [MathWorks OFDM channel-estimation documentation](https://www.mathworks.com/help/comm/ug/ofdm-channel-estimation.html).
