@@ -67,7 +67,7 @@ class OFDMALinkConfig(OFDMAConfig):
                 raise ValueError(f"{name} must be finite and >= 0")
         if (
             isinstance(self.receiver_site_count, bool)
-            or int(self.receiver_site_count) != self.receiver_site_count
+            or not isinstance(self.receiver_site_count, (int, np.integer))
             or not 1 <= self.receiver_site_count <= 16
         ):
             raise ValueError("receiver_site_count must be an integer from 1 to 16")
@@ -397,7 +397,7 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
         ),
     )
     estimated_snr_by_site = true_snr_by_site + cqi_error_by_site
-    selected_sites = previous.selected_receiver_site_by_user.copy()
+    selected_sites = np.argmax(np.median(true_snr_by_site, axis=2), axis=0)
     user_indices = np.arange(config.microphones)
 
     distances = distances_by_site[selected_sites, user_indices]
@@ -506,7 +506,7 @@ def evolve_ofdma_channel(
         size=true_snr_by_site.shape,
     )
     estimated_snr_by_site = true_snr_by_site + cqi_error_by_site
-    selected_sites = np.argmax(np.median(true_snr_by_site, axis=2), axis=0)
+    selected_sites = previous.selected_receiver_site_by_user.copy()
     user_indices = np.arange(config.microphones)
 
     distances = previous.distances_by_receiver_site_m[selected_sites, user_indices]
