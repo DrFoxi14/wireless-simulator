@@ -110,3 +110,20 @@ def test_pilot_spacing_controls_data_and_pilot_resource_elements():
     assert len(config.data_subcarrier_indices) == 8
     assert result.pilot_overhead_fraction == pytest.approx(4.0 / 12.0)
     assert all(row["data_bits_tested"] >= 0 for row in result.per_user)
+
+
+
+def test_residual_cfo_is_reproducible_and_reported():
+    config = small_config(residual_cfo_std_hz=5_000.0)
+    first = simulate_sampled_ofdma_frame(config)
+    second = simulate_sampled_ofdma_frame(config)
+
+    np.testing.assert_array_equal(
+        first.residual_cfo_hz_by_user,
+        second.residual_cfo_hz_by_user,
+    )
+    assert np.any(np.abs(first.residual_cfo_hz_by_user) > 0.0)
+    assert first.evm_rms > 0.20
+    assert first.raw_ber_pre_fec > 0.01
+    assert first.summary()["waveform"]["residual_cfo_std_hz"] == 5_000.0
+    json.dumps(first.summary(), allow_nan=False)
