@@ -112,7 +112,7 @@ def apply_fractional_delay(
         raise ValueError("half_length must be >= 4")
 
     output = np.zeros_like(values)
-    offsets = np.arange(-half_length + 1, half_length + 1)
+    offsets = np.arange(-half_length, half_length + 1)
     window = np.kaiser(offsets.size, beta=8.6)
     for output_index in range(values.size):
         source_position = output_index - delay_samples

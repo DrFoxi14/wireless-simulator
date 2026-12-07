@@ -25,3 +25,5 @@ jobs:
         run: python -m pytest -q
       - name: Check browser simulator JavaScript
         run: node --check site/assets/app.js
+      - name: Run browser simulation smoke test
+        run: node site/tests/smoke.js
