@@ -182,8 +182,7 @@ def evaluate_capacity(config: CapacityConfig) -> CapacityResult:
     required_ofdma_bandwidth = aggregate_demand / (
         spectral_efficiency * config.uplink_time_fraction
     )
-    if tdma_guard_load >= 1.0:
-        required_tdma_bandwidth = float("inf")
+    if tdma_guard_load >= 1.0:\n        required_tdma_bandwidth = None
     else:
         required_tdma_bandwidth = aggregate_demand / (
             spectral_efficiency
