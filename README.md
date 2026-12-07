@@ -21,10 +21,12 @@ The primary research question is how 100–1,000 active audio transmitters can s
 
 The first candidate is a WMAS-like shared wideband carrier managed by a base station. Microphones do not all transmit full-band continuously: the scheduler assigns periodic time/frequency resources. The current analytical planner is a transparent first filter, not an OFDM/TDMA waveform simulation.
 
-Run the 1,000-microphone, 6 MHz reference case:
+Run the 1,000-microphone reference cases (6 MHz comparison and 8 MHz European channel width):
 
 ```bash
 wireless-capacity --config configs/wmas_1000_6mhz.json --out results/wmas_1000_6mhz/summary.json
+wireless-capacity --config configs/wmas_1000_8mhz.json --out results/wmas_1000_8mhz/summary.json
+wireless-tdma-frame --config configs/wmas_1000_8mhz.json --out results/wmas_1000_8mhz/tdma-frame.json
 ```
 
 It reports the per-carrier capacity and nominal number of carriers required for:
