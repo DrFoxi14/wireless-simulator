@@ -50,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
             "packet_delivered",
             "packet_payload_bits",
             "packet_bits_with_crc",
+            "fec_termination_bits",
             "fec_effective_code_rate",
             "fec_decoded_bits",
             "fec_bit_errors",
