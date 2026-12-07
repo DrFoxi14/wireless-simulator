@@ -27,3 +27,17 @@ jobs:
         run: node --check site/assets/app.js
       - name: Run browser simulation smoke test
         run: node site/tests/smoke.js
+      - name: Run 1,000-microphone adaptive OFDMA reference scenarios
+        if: matrix.python-version == '3.12'
+        run: |
+          wireless-ofdma-adaptive --config configs/adaptive_ofdma_1000_6mhz.json --out results/adaptive-ofdma-6mhz
+          wireless-ofdma-adaptive --config configs/adaptive_ofdma_1000_8mhz.json --out results/adaptive-ofdma-8mhz
+      - name: Upload adaptive OFDMA reference results
+        if: success() && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-ofdma-reference-results
+          path: |
+            results/adaptive-ofdma-6mhz/
+            results/adaptive-ofdma-8mhz/
+          if-no-files-found: error
