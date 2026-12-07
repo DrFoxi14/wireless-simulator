@@ -328,25 +328,13 @@ Therefore each packet requires 25 resource-block/symbol units. The resulting per
 | Allocated units accepted by CQI threshold | 1,056 / 1,056 | 1,408 / 1,408 |
 | CQI-threshold failures | 0 | 0 |
 
-The sampled complex-baseband receiver then generated IFFT/CP waveforms and demodulated the data after FFT and pilot-based channel estimation:
+The previous sampled-waveform run reported uncoded BER values of 0.000447 (6 MHz) and 0.001026 (8 MHz), with 17 and 52 raw bit errors respectively. Those figures are **historical pre-FEC baseline measurements** from the earlier build and are not measurements of the current CRC/Viterbi receiver. The current waveform command reports pre-FEC BER, post-Viterbi bit errors, CRC packets tested/passed, and delivery rate separately. Full-scale CRC/FEC results must come from a completed run of the current code; the old artifact linked below is retained only for reproducibility of the earlier baseline.
 
-| Sampled receiver metric | 6 MHz | 8 MHz |
-|---|---:|---:|
-| Uncoded BER, pre-FEC | **0.000447** | **0.001026** |
-| Raw bit errors | 17 | 52 |
-| RMS EVM | 10.25% | 11.28% |
-| Pilot-only channel-estimation NMSE | 2.46×10⁻¹⁰ | 2.99×10⁻¹⁰ |
-| Interpolated data-channel NMSE | 0.01085 | 0.01067 |
-| Cyclic-prefix margin after maximum tap | 5 samples | 5 samples |
-| True SNR p05 / median / p95 | 61.82 / 73.58 / 87.38 dB | 61.82 / 73.59 / 87.39 dB |
+The high link-budget SNR values in the historical table are an optimistic one-receiver reference, not a realistic venue guarantee. The configuration assumes a 600 MHz carrier, 10 dBm transmitter power, a 7 dB receiver noise figure, a central receiver, and a 30 m × 20 m hall with a statistical tapped-delay channel. Wall attenuation, body shadowing, antenna patterns, polarization, RF front-end effects, external co-channel signals, receiver blocking and multi-site combining are not included. The run is therefore **resource- and packet-deadline-limited under the current assumptions**, not evidence that real microphones would achieve zero radio packet loss.
 
-The pilot-only NMSE is very low because the assumed link budget produces high SNR at the pilots. The larger data-channel NMSE measures interpolation error between the pilot positions. The sampled receiver now applies a K=7 rate-1/2 convolutional mother code, deterministic puncturing/rate matching, hard-decision Viterbi decoding and CRC-16 verification. Pre-FEC BER and post-Viterbi bit errors are distinct metrics; packet delivery is counted only when the scheduler completes the packet and its CRC passes. See [packet-fec.md](packet-fec.md) for the packet format and coding boundary.
+The earlier [sampled OFDM GitHub Actions run](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47861296853) contains the pre-FEC baseline outputs; it does not contain the new packet-FEC/CRC implementation.
 
-These very high SNR values are an optimistic one-receiver reference, not a realistic venue guarantee. The configuration assumes a 600 MHz carrier, 10 dBm transmitter power, a 7 dB receiver noise figure, a central receiver, and a 30 m × 20 m hall with a statistical tapped-delay channel. Wall attenuation, body shadowing, antenna patterns, polarization, RF front-end effects, external co-channel signals, receiver blocking and multi-site combining are not included. The run is therefore **resource- and packet-deadline-limited under the current assumptions**, not evidence that real microphones would achieve zero radio packet loss.
-
-The complete `summary.json`, per-microphone `users.csv`, per-resource-block estimates and resource grids are attached to the [sampled OFDM GitHub Actions run](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47861296853) as the `adaptive-ofdma-and-waveform-reference-results` artifact.
-
-The adaptive CQI scheduler remains a resource-level model. The separate sampled command now implements IFFT/FFT, CP handling, pilot LS estimation, interpolation, equalization and uncoded QAM demodulation. Pilot-derived channel estimates are measured against the true channel, but are not yet fed back into a subsequent frame. Feedback latency, channel aging, Doppler, frequency hopping, time-varying interference, receiver blocking and external co-channel systems remain outside the model.
+The adaptive CQI scheduler remains a resource allocator, while the sampled command now adds the complete modeled packet path: IFFT/FFT, CP handling, pilot LS estimation, interpolation, equalization, QAM demodulation, convolutional FEC, Viterbi decoding and CRC validation. The separate multi-frame controller feeds pilot-derived CQI into the next frame and uses CRC-verified packet delivery for service-age and fairness accounting. Residual CFO, phase noise, synchronization tracking, Doppler, frequency hopping, time-varying external interference and receiver blocking remain outside the model.
 
 ETSI explicitly identifies adaptive subcarrier assignment from fast channel feedback or subcarrier frequency hopping as desirable for OFDMA robustness, while noting that this increases system complexity. See [ETSI TR 103 450, clause 7.2.6.4](https://www.etsi.org/deliver/etsi_tr/103400_103499/103450/01.02.01_60/tr_103450v010201p.pdf#page=18).
 
@@ -397,29 +385,21 @@ wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 -
 
 ### Full-scale multi-frame reference results
 
-Both 1,000-microphone runs completed in GitHub Actions with seed 20261207 and temporal correlation 0.95:
+The earlier CI runs used **scheduler-level** packet completion, before the sampled waveform contained an FEC decoder or packet CRC. Their values (1,012 completed scheduler packets / Jain 0.98856 over 23 frames in 6 MHz; 1,044 / 0.96284 over 18 frames in 8 MHz) are historical scheduling baselines only. They must not be described as decoded audio-packet deliveries and are not directly comparable to the current CRC-verified fairness metrics.
 
-| Multi-frame metric | 6 MHz | 8 MHz |
-|---|---:|---:|
-| Frames simulated | 23 | 18 |
-| Wall-clock audio span represented (5 ms/frame) | 115 ms | 90 ms |
-| Total completed packets | 1,012 | 1,044 |
-| Unique microphones served at least once | **1,000 / 1,000** | **1,000 / 1,000** |
-| Jain fairness index over completed-packet counts | **0.98856** | **0.96284** |
-| Pilot-derived user/RB feedback updates | 5,574 | 6,121 |
-| Maximum final service age | 22 frames | 17 frames |
-| Maximum final age of an unrefreshed user/RB CQI | 23 frames | 18 frames |
+The current implementation distinguishes:
+- scheduler-complete packets: enough CQI-eligible resource units were allocated;
+- CRC-tested packets: complete scheduled codewords passed through Viterbi decoding;
+- CRC-verified deliveries: decoded packets whose CRC-16 passed.
 
-This demonstrates that the service-age policy rotates service so every microphone receives at least one packet during the simulated 90–115 ms interval. It does **not** make all 1,000 links active in every 5 ms frame. The one-frame capacity remains 44 packets at 6 MHz and 58 at 8 MHz; other microphone packets miss their per-frame deadlines. Some users are served more than once, which is why the total completed-packet count exceeds 1,000. **Terminology:** “completed packet” here means the scheduler assigned enough resource units and accepted them at its CQI/MCS threshold. It is not a CRC-verified or FEC-decoded audio packet. The sampled receiver's uncoded BER is measured separately and does not currently feed a packet CRC decision or the service-age counter.
+Only CRC-verified deliveries increment a microphone's completed-packet count and reset its service age. The updated 6 MHz reference command uses 24 frames; the 8 MHz command uses 18 frames. Current full-scale values should be taken from the summary.json, frames.csv and users.csv artifacts produced by a successful run of the current code, rather than reusing the historical table above.
 
-The Jain index is calculated from each microphone's number of completed packets over the whole run. The maximum final service age is the number of consecutive frames since the last completed packet for the least-recently-served microphone; it can remain high even after every microphone has been served at least once. The CQI feedback age is tracked per microphone/resource-block pair, so some frequency blocks can retain old estimates even when the microphone itself has recently received service.
-
-The complete JSON/CSV outputs are attached to the [full multi-frame GitHub Actions run](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47863421048) as the `wireless-audio-reference-experiments` artifact.
+The 661-bit scheduler budget gives 42 and 56 scheduler-complete packets per frame in 6 MHz and 8 MHz respectively under the reference 16-QAM 3/4 MCS. These figures are resource-allocation ceilings, not guaranteed CRC pass counts. They also do not imply 1,000 microphones transmitting simultaneously in a single 5 ms frame.
 
 The controller writes:
-- `summary.json`: total completed packets, number of unique microphones served, Jain fairness index, maximum final service age, pilot feedback update count and per-frame results;
-- `frames.csv`: completed/missed packets, pilot-CQI updates, stale CQI count/age, BER, EVM and channel-estimation NMSE for each frame;
-- `users.csv`: completed packets, final service age, final median CQI and feedback age per microphone.
+- summary.json: CRC-verified completed packets, scheduler-complete packets, unique microphones delivered, Jain fairness index, service age and per-frame results;
+- frames.csv: scheduler completions, CRC tests/passes, packet-delivery misses, post-Viterbi BER, pre-FEC BER, pilot-CQI updates, stale CQI count/age, EVM and channel-estimation NMSE;
+- users.csv: CRC-verified packet deliveries, final service age, final median CQI and feedback age per microphone.
 
 The controller **does not retransmit missed packets**. Each 5 ms audio packet has a hard deadline; a miss is counted as a dropped packet, and service age is only a scheduling priority for the next new packet. This is not an ARQ protocol or a jitter buffer. It demonstrates how a scheduler can rotate service among microphones over time while accounting for delayed, partial pilot feedback.
 
