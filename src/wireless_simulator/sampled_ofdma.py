@@ -372,7 +372,13 @@ def simulate_sampled_ofdma_frame(
     # distributed over that RB's 12 tones, including pilot and data tones.
     tx_scale = fft_size * sqrt(tx_power_mw / rb_width)
 
-    receiver = np.zeros(frame_samples + max_delay_samples, dtype=np.complex128)
+    receiver_by_site = np.zeros(
+        (
+            config.receiver_site_count,
+            frame_samples + max_delay_samples,
+        ),
+        dtype=np.complex128,
+    )
     all_records: list[dict[str, Any]] = []
 
     for user_index in range(config.microphones):
@@ -450,22 +456,29 @@ def simulate_sampled_ofdma_frame(
         if cfo_hz != 0.0:
             tx_wave *= np.exp(2j * np.pi * cfo_hz * sample_times_s)
 
-        path_gain_db = channel.received_power_dbm[user_index] - config.tx_power_dbm
-        path_gain_amplitude = 10.0 ** (path_gain_db / 20.0)
-        for tap, delay in zip(
-            channel.channel_taps[user_index], tap_delays_samples, strict=True
-        ):
-            receiver[delay : delay + frame_samples] += (
-                path_gain_amplitude * tap * tx_wave
+        for site_index in range(config.receiver_site_count):
+            path_gain_db = (
+                channel.received_power_dbm_by_site_user[site_index, user_index]
+                - config.tx_power_dbm
             )
+            path_gain_amplitude = 10.0 ** (path_gain_db / 20.0)
+            for tap, delay in zip(
+                channel.channel_taps_by_site_user[site_index, user_index],
+                tap_delays_samples,
+                strict=True,
+            ):
+                receiver_by_site[
+                    site_index, delay : delay + frame_samples
+                ] += path_gain_amplitude * tap * tx_wave
 
     # Complex white receiver noise is integrated over the sampled baseband rate.
     noise_power_dbm = thermal_noise_dbm(sample_rate, config.receiver_noise_figure_db)
     noise_variance_mw = 10.0 ** (noise_power_dbm / 10.0)
     noise = (
-        rng.normal(size=receiver.size) + 1j * rng.normal(size=receiver.size)
+        rng.normal(size=receiver_by_site.shape)
+        + 1j * rng.normal(size=receiver_by_site.shape)
     ) * sqrt(noise_variance_mw / 2.0)
-    receiver += noise
+    receiver_by_site += noise
 
     data_bits_tested = 0
     data_bit_errors = 0
