@@ -235,10 +235,16 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
     if active_subcarriers < config.subcarriers_per_resource_block:
         raise ValueError("Channel bandwidth leaves no complete resource block")
 
-    carrier_offsets = (
-        np.arange(active_subcarriers, dtype=float)
-        - (active_subcarriers - 1.0) / 2.0
-    ) * config.subcarrier_spacing_hz
+    # Use the exact integer OFDM bins used by the sampled IFFT/FFT receiver.
+    # This keeps the frequency response and sample-quantized tap delays aligned.
+    fft_size = 1 << (active_subcarriers - 1).bit_length()
+    sample_rate_hz = fft_size * config.subcarrier_spacing_hz
+    subcarrier_indices = np.arange(
+        -(active_subcarriers // 2),
+        active_subcarriers // 2,
+        dtype=int,
+    )
+    carrier_offsets = subcarrier_indices.astype(float) * config.subcarrier_spacing_hz
 
     x = rng.uniform(0.0, config.hall_width_m, size=config.microphones)
     y = rng.uniform(0.0, config.hall_depth_m, size=config.microphones)
