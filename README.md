@@ -80,7 +80,7 @@ wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 -
 
 The OFDMA reference numerology is configurable: 15 kHz subcarrier spacing, 4.7 μs cyclic prefix, 12 subcarriers per resource block, 10% edge guard, and a 20 μs TDD switching guard. It is an engineering assumption, not a standardized WMAS waveform.
 
-The sampled receiver's pilot CQI is fed into subsequent frames by the `wireless-ofdma-loop` command. It keeps stale estimates for user/resource-block pairs that were not measured and prioritizes microphones with greater service age. The loop reports unique users served and Jain fairness, but packets that miss the 5 ms deadline are counted as dropped, not retransmitted.
+The sampled receiver's pilot CQI is fed into subsequent frames by the `wireless-ofdma-loop` command. The full-scale CI fairness runs served all 1,000 microphones at least once: 6 MHz reached Jain fairness 0.98856 over 23 frames; 8 MHz reached 0.96284 over 18 frames. These are multi-frame service results, not 1,000 simultaneous links inside each 5 ms frame. See the [CI artifact](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47863421048) for per-frame and per-microphone output. It keeps stale estimates for user/resource-block pairs that were not measured and prioritizes microphones with greater service age. The loop reports unique users served and Jain fairness, but packets that miss the 5 ms deadline are counted as dropped, not retransmitted.
 
 See [docs/capacity-planning.md](docs/capacity-planning.md) for formulas, per-carrier limits, frame results, model boundaries, and technical references.
 
