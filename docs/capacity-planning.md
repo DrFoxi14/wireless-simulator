@@ -19,7 +19,7 @@ This is a **single-carrier shared-band architecture**, not 1,000 independent nar
 
 The v0.1/v0.2 path models DSSS/CDMA-style code-domain sharing. A code is a user signature, not an unlimited private channel. All signals still add in the receiver. Capacity is constrained by processing gain, code cross-correlation, near-far imbalance, multipath, timing/CFO error, channel estimation, and receiver noise.
 
-More receiver sites can improve coverage, diversity, and the number of spatial observations available to a joint detector. They do **not** create more RF bandwidth or multiply the aggregate bit budget by the number of sites. Spatial multiplexing/reuse is possible only when the antenna geometry, channel matrix, synchronization, and interference isolation support genuinely separable spatial streams.
+More receiver sites can improve coverage and selection diversity. They do **not** create more RF bandwidth or multiply the aggregate bit budget by the number of sites. The current sampled model implements independent per-site receive chains and selects one decoded packet copy using CRC, not coherent MRC, joint multi-site detection, or spatial multiplexing. Spatial reuse requires genuinely separable spatial streams demonstrated by channel measurements, synchronization and interference isolation.
 
 For this reason the planner compares:
 1. **WMAS TDMA/TDD** — scheduled bursts over a shared wideband carrier, with per-packet guard-time cost;
@@ -235,7 +235,7 @@ For Romania, ANCOM's RO-IR MICRO Edition 5/2025 lists the relevant PMSE radio-in
 
 Commercial reference: Sennheiser states that Spectera operates in 6 MHz or 8 MHz TV-channel widths depending on region, and its technical paper describes up to 64 combined microphone/IEM audio links in a 6 or 8 MHz channel. That figure is product-specific and use-case dependent; it is not directly comparable to our encoded 96 kbit/s-per-microphone planning point. It is nevertheless an important reality check against interpreting the 78-link 8 MHz grid estimate as a proven deployment result.
 
-The next engineering stage is channel-aware OFDMA resource mapping with an explicit frequency-selective indoor channel and CQI feedback, followed by an equivalent sampled-waveform implementation. A fair final comparison must evaluate TDMA and OFDMA with the same power limits, propagation, channel quality, packet deadlines and audio-quality target.
+The current research path now includes channel-aware OFDMA, sampled packet decoding, and distributed receive-site selection. The next stages are accurate timing/CFO acquisition and correction, optional soft-information combining across sites, fronthaul delay/synchronization, external interferers, and measurement-driven indoor channels. A fair final comparison must evaluate TDMA and OFDMA with the same power limits, propagation, channel quality, packet deadlines and audio-quality target.
 
 
 ## Frequency-selective indoor channel and adaptive CQI scheduling
@@ -257,7 +257,8 @@ ETSI uses the approximation `B_c ≈ 1/τ_max`. The current large-event-hall con
 Reference: [ETSI TR 103 450 V1.2.1, clause 7.2.8 and Table 1](https://www.etsi.org/deliver/etsi_tr/103400_103499/103450/01.02.01_60/tr_103450v010201p.pdf#page=19).
 
 The implementation in `ofdma_channel.py` currently assumes:
-- one central receive point at the centre of a rectangular hall;
+- one to sixteen receive sites on a deterministic, evenly spaced grid inside the rectangular hall;
+- each microphone is assigned a stable primary site using the highest median true resource-block SNR;
 - uniformly distributed portable positions;
 - log-distance path loss referenced to free-space Friis loss at one metre;
 - configurable log-normal shadowing;
@@ -330,7 +331,7 @@ Therefore each packet requires 25 resource-block/symbol units. The resulting per
 
 The previous sampled-waveform run reported uncoded BER values of 0.000447 (6 MHz) and 0.001026 (8 MHz), with 17 and 52 raw bit errors respectively. Those figures are **historical pre-FEC baseline measurements** from the earlier build and are not measurements of the current CRC/Viterbi receiver. The current waveform command reports pre-FEC BER, post-Viterbi bit errors, CRC packets tested/passed, and delivery rate separately. Full-scale CRC/FEC results must come from a completed run of the current code; the old artifact linked below is retained only for reproducibility of the earlier baseline.
 
-The high link-budget SNR values in the historical table are an optimistic one-receiver reference, not a realistic venue guarantee. The configuration assumes a 600 MHz carrier, 10 dBm transmitter power, a 7 dB receiver noise figure, a central receiver, and a 30 m × 20 m hall with a statistical tapped-delay channel. Wall attenuation, body shadowing, antenna patterns, polarization, RF front-end effects, external co-channel signals, receiver blocking and multi-site combining are not included. The run is therefore **resource- and packet-deadline-limited under the current assumptions**, not evidence that real microphones would achieve zero radio packet loss.
+The high link-budget SNR values in the historical table are an optimistic one-receiver reference, not a realistic venue guarantee. The configuration assumes a 600 MHz carrier, 10 dBm transmitter power, a 7 dB receiver noise figure, a central receiver, and a 30 m × 20 m hall with a statistical tapped-delay channel. Wall attenuation, body shadowing, antenna patterns, polarization, RF front-end effects, external co-channel signals and receiver blocking are not included. Multi-site selection is implemented separately, but coherent combining is not. The run is therefore **resource- and packet-deadline-limited under the current assumptions**, not evidence that real microphones would achieve zero radio packet loss.
 
 The earlier [sampled OFDM GitHub Actions run](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47861296853) contains the pre-FEC baseline outputs; it does not contain the new packet-FEC/CRC implementation.
 
@@ -339,28 +340,30 @@ The adaptive CQI scheduler remains a resource allocator, while the sampled comma
 ETSI explicitly identifies adaptive subcarrier assignment from fast channel feedback or subcarrier frequency hopping as desirable for OFDMA robustness, while noting that this increases system complexity. See [ETSI TR 103 450, clause 7.2.6.4](https://www.etsi.org/deliver/etsi_tr/103400_103499/103450/01.02.01_60/tr_103450v010201p.pdf#page=18).
 
 
-## Sampled complex-baseband OFDM receiver with pilot estimation
+## Sampled complex-baseband OFDM receiver with pilot estimation and distributed selection
 
-The command `wireless-ofdma-waveform` runs the adaptive OFDMA schedule through an actual sampled complex-baseband chain:
+The command `wireless-ofdma-waveform` runs the adaptive OFDMA schedule through sampled complex-baseband transmitters and one independent receive chain per configured site:
 
-`resource grid → QAM and pilots → IFFT → cyclic prefix → per-portable tapped-delay channel → AWGN → CP removal → FFT → LS pilot estimates → frequency interpolation → equalization → QAM decisions`.
+`resource grid → QAM and pilots → IFFT → cyclic prefix → per-portable CFO → site-specific tapped-delay channel → site-specific AWGN → CP removal → FFT → LS pilot estimates → interpolation → equalization → QAM LLRs → soft Viterbi → CRC`.
 
-The 6/8 MHz reference cases use a 512-point FFT at 7.68 Msamples/s with 15 kHz subcarrier spacing. Each 12-subcarrier resource block uses pilot positions 0, 6 and 11; the remaining nine resource elements carry QAM data. The scheduler accounts for the pilot overhead before deciding whether a 639-bit audio packet can fit in the frame. Each portable is assigned at most one resource block per OFDM symbol and uses its configured transmitter power on that block.
+The 6/8 MHz reference cases use a 512-point FFT at 7.68 Msamples/s with 15 kHz subcarrier spacing. Each 12-subcarrier resource block uses pilot positions 0, 6 and 11; the remaining nine resource elements carry QAM data. The scheduler accounts for the pilot overhead, CRC-16 and six convolutional termination bits before deciding whether a 661-bit packet can fit in the frame. A complete packet requires 25 RB-symbol units at the reference 16-QAM 3/4 scheduler budget.
 
-The tapped-delay channel uses sample-quantized delays shared by the CQI model and time-domain convolution. The receiver removes the configured cyclic prefix, performs the FFT, estimates the complex channel at known pilot REs using `H_hat = Y/P`, linearly interpolates between pilot locations within the resource block, equalizes data symbols and measures raw uncoded BER, EVM and channel-estimation NMSE against the simulator's true channel.
+Each receive site has its own channel taps, path loss, shadowing, sampled receive stream and independent AWGN realization. The site count can be configured from 1 to 16 using `receiver_site_count` in the OFDM link JSON. For each scheduled complete microphone packet, each site independently estimates the channel, equalizes the QAM symbols, forms max-log LLRs, decodes the convolutional code with soft-decision Viterbi, and checks the packet CRC. The receiver chooses a CRC-passing copy; if multiple sites pass, decoded bit errors and then median pilot CQI break the tie. When no site passes CRC, the primary associated site is retained for diagnostic metrics and the packet is marked undelivered.
 
-Run the reference cases:
+This is **packet-level CRC selection diversity**. The simulator does not coherently add RF waveforms, combine LLRs between sites, perform MRC, or model fronthaul latency and inter-site clock synchronization. The scheduler maintains a stable primary site per microphone so pilot CQI feedback is not accidentally reused from a different receiver.
+
+Run the one-site reference cases:
 
 ```bash
 wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_6mhz.json --out results/ofdma-waveform-6mhz
 wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz.json --out results/ofdma-waveform-8mhz
 ```
 
-Each run writes `summary.json`, `users.csv`, `resource_block_estimates.csv` and `resource_grid.csv`. The output separates scheduler packet completion from the receiver's uncoded data-symbol errors. The FEC code rate is still only a capacity-budget factor; no FEC encoder/decoder is implemented.
+For a distributed receive experiment, add `"receiver_site_count": 4` to a copy of the JSON config and use that file with the same command. The output includes `receiver_site_index`, `primary_receiver_site_index`, the number of CRC-passing receiver sites, and a per-resource-block `selected_for_packet` marker. The summary records site positions and microphone associations.
 
-**Important boundary:** the CQI scheduler uses a noisy statistical channel estimate. Pilot-derived channel estimates are measured independently in the sampled receiver and compared with the true channel, but are not yet fed back into a subsequent scheduling frame. Portables are perfectly synchronized; residual CFO, phase noise, timing misalignment, Doppler, feedback delay, antenna effects, external co-channel signals, receiver blocking, PA/ADC effects and audio codec quality are not modeled. This is a research PHY prototype, not a compliant WMAS implementation or hardware-validation result.
+The model uses sample-quantized multipath, pilot-based least-squares channel estimates and linear interpolation. The LLR noise variance assumes AWGN based on the estimated channel and receiver thermal-noise variance; unmodeled inter-carrier/inter-user interference is not included in that variance. Residual CFO can be configured per portable but is not estimated or corrected. The model still assumes common symbol timing, and does not include phase noise, timing advance/recovery, Doppler within a frame, external co-channel interference, RF front-end nonlinearity, blocking, PA/ADC effects, standardized WMAS coding, retransmission/HARQ, or an audio codec. This is a research PHY prototype, not a compliant WMAS implementation or hardware-validation result.
 
-The receiver follows the conventional OFDM channel-estimation approach: least-squares estimates at known pilot resource elements and interpolation across the resource block. See [IIT Madras OFDM notes](https://www.ee.iitm.ac.in/uday/notes/wsd/ofdm.html) and [MathWorks OFDM channel-estimation documentation](https://www.mathworks.com/help/comm/ug/ofdm-channel-estimation.html).
+The channel-estimation approach follows least-squares estimates at known pilot resource elements with interpolation across the resource block. See [IIT Madras OFDM notes](https://www.ee.iitm.ac.in/uday/notes/wsd/ofdm.html) and [MathWorks OFDM channel-estimation documentation](https://www.mathworks.com/help/comm/ug/ofdm-channel-estimation.html).
 
 
 ## Multi-frame pilot-CQI feedback and service-age fairness
