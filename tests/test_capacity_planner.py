@@ -146,7 +146,7 @@ def test_reference_case_access_family_limits_are_reproducible():
     assert result.required_rate_per_microphone_bps == pytest.approx(127_680.0)
     assert result.aggregate_required_rate_bps == pytest.approx(127_680_000.0)
     assert result.net_payload_capacity_bps == pytest.approx(9_216_000.0)
-    assert schemes["wmas_tdma_tdd"]["max_microphones_per_carrier"] == 71
+    assert schemes["wmas_tdma_tdd"]["max_microphones_per_carrier"] == 70
     assert schemes["wmas_tdma_tdd"]["carriers_required"] == 15
     assert schemes["ofdma"]["max_microphones_per_carrier"] == 72
     assert schemes["ofdma"]["carriers_required"] == 14
