@@ -156,7 +156,7 @@ def viterbi_decode_rate_matched_soft(
     packet_bit_count: int,
     puncture_mask: np.ndarray,
 ) -> np.ndarray:
-    """Soft-input Viterbi decoder using LLR=log(P(bit=0)/P(bit=1))."""
+    """Vectorized soft-input Viterbi decoder using LLR=log(P(0)/P(1))."""
     llrs = np.asarray(received_llrs, dtype=np.float64).reshape(-1)
     if not np.all(np.isfinite(llrs)):
         raise ValueError("received LLRs must be finite")
@@ -172,6 +172,13 @@ def viterbi_decode_rate_matched_soft(
     if int(np.count_nonzero(mask)) != llrs.size:
         raise ValueError("received LLR count does not match the puncture mask")
 
+    # Every target state has exactly two predecessor states. Precomputing
+    # these transitions removes the inner Python loops from the trellis.
+    target_states = np.arange(_STATE_COUNT, dtype=np.int64)
+    input_for_target = (target_states & 1).astype(np.uint8)
+    predecessor_zero = target_states >> 1
+    predecessor_one = predecessor_zero + (_STATE_COUNT // 2)
+
     metrics = np.full(_STATE_COUNT, np.inf, dtype=np.float64)
     metrics[0] = 0.0
     trace_previous = np.full((steps, _STATE_COUNT), -1, dtype=np.int16)
@@ -184,25 +191,35 @@ def viterbi_decode_rate_matched_soft(
         observed_index += retained.size
         cost_for_zero = np.logaddexp(0.0, -observed_step)
         cost_for_one = np.logaddexp(0.0, observed_step)
-        next_metrics = np.full(_STATE_COUNT, np.inf, dtype=np.float64)
 
-        for previous_state in range(_STATE_COUNT):
-            base_metric = float(metrics[previous_state])
-            if not np.isfinite(base_metric):
-                continue
-            for input_bit in (0, 1):
-                next_state = int(_NEXT_STATE[previous_state, input_bit])
-                expected = _OUTPUT_BITS[previous_state, input_bit, retained]
-                branch_cost = float(
-                    np.sum(np.where(expected == 0, cost_for_zero, cost_for_one))
-                )
-                candidate = base_metric + branch_cost
-                if candidate < next_metrics[next_state]:
-                    next_metrics[next_state] = candidate
-                    trace_previous[step, next_state] = previous_state
-                    trace_input[step, next_state] = input_bit
+        output_zero = _OUTPUT_BITS[
+            predecessor_zero, input_for_target
+        ][:, retained]
+        output_one = _OUTPUT_BITS[
+            predecessor_one, input_for_target
+        ][:, retained]
+        branch_zero = np.sum(
+            np.where(output_zero == 0, cost_for_zero, cost_for_one),
+            axis=1,
+        )
+        branch_one = np.sum(
+            np.where(output_one == 0, cost_for_zero, cost_for_one),
+            axis=1,
+        )
+        candidate_zero = metrics[predecessor_zero] + branch_zero
+        candidate_one = metrics[predecessor_one] + branch_one
+        choose_zero = candidate_zero <= candidate_one
+        next_metrics = np.minimum(candidate_zero, candidate_one)
+        trace_previous[step] = np.where(
+            choose_zero, predecessor_zero, predecessor_one
+        )
+        trace_input[step] = input_for_target
 
         finite = np.isfinite(next_metrics)
+        if not np.any(finite):
+            raise ArithmeticError(
+                "Soft Viterbi decoder lost every reachable trellis state"
+            )
         next_metrics[finite] -= np.min(next_metrics[finite])
         metrics = next_metrics
 
