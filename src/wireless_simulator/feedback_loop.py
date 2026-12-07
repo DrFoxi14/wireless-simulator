@@ -163,6 +163,12 @@ def run_ofdma_feedback_loop(
                 "data_bit_errors_pre_fec": result.data_bit_errors,
                 "channel_estimation_nmse": result.channel_estimation_nmse,
                 "evm_rms": result.evm_rms,
+                "residual_cfo_mean_abs_hz": float(
+                    np.mean(np.abs(result.residual_cfo_hz_by_user))
+                ),
+                "residual_cfo_max_abs_hz": float(
+                    np.max(np.abs(result.residual_cfo_hz_by_user))
+                ),
                 "mcs_distribution": result.schedule.mcs_distribution,
             }
         )
