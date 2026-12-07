@@ -1,0 +1,18 @@
+{
+  "microphones": 1000,
+  "channel_bandwidth_hz": 8000000,
+  "audio_bitrate_bps": 96000,
+  "packet_interval_ms": 5,
+  "packet_overhead_bytes": 16,
+  "transport_overhead_fraction": 0.05,
+  "modulation_bits_per_symbol": 4,
+  "fec_code_rate": 0.75,
+  "phy_overhead_fraction": 0.20,
+  "uplink_time_fraction": 0.80,
+  "capacity_reserve_fraction": 0.20,
+  "subcarrier_spacing_hz": 15000,
+  "cyclic_prefix_us": 4.7,
+  "edge_guard_fraction": 0.10,
+  "subcarriers_per_resource_block": 12,
+  "tdd_switch_guard_us": 20
+}
