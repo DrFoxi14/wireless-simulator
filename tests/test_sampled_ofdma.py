@@ -210,6 +210,10 @@ def test_multi_site_waveforms_select_a_crc_valid_receiver_per_packet():
     assert result.crc_packets_tested == result.schedule.scheduled_microphones
     assert result.crc_packets_passed <= result.crc_packets_tested
     assert selection["crc_passing_site_decodes"] >= result.crc_packets_passed
+    assert sum(selection["crc_verified_packet_count_by_site"]) == result.crc_packets_passed
+    assert sum(
+        selection["scheduler_complete_packet_diagnostic_site_count"]
+    ) == result.schedule.scheduled_microphones
     assert all(
         row["receiver_site_index"] in (1, 2)
         for row in result.resource_block_estimates
