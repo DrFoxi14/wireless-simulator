@@ -6,6 +6,7 @@ import pytest
 from wireless_simulator.ofdma_channel import OFDMALinkConfig
 from wireless_simulator.sampled_ofdma import (
     qam_demodulate,
+    qam_demodulate_llr,
     qam_modulate,
     simulate_sampled_ofdma_frame,
 )
@@ -127,3 +128,34 @@ def test_residual_cfo_is_reproducible_and_reported():
     assert first.raw_ber_pre_fec > 0.01
     assert first.summary()["waveform"]["residual_cfo_std_hz"] == 5_000.0
     json.dumps(first.summary(), allow_nan=False)
+
+
+
+@pytest.mark.parametrize("bits_per_symbol", [2, 4, 6, 8])
+def test_qam_llrs_have_correct_sign_for_every_constellation_point(bits_per_symbol):
+    label_count = 1 << bits_per_symbol
+    shifts = np.arange(bits_per_symbol - 1, -1, -1, dtype=np.int64)
+    labels = (
+        (np.arange(label_count, dtype=np.int64)[:, None] >> shifts[None, :])
+        & 1
+    ).astype(np.uint8)
+    bits = labels.reshape(-1)
+    symbols = qam_modulate(bits, bits_per_symbol)
+    llrs = qam_demodulate_llr(
+        symbols,
+        bits_per_symbol,
+        noise_variance=1e-3,
+    )
+
+    assert llrs.shape == bits.shape
+    np.testing.assert_array_equal((llrs < 0.0).astype(np.uint8), bits)
+    assert np.min(np.abs(llrs)) > 20.0
+
+
+def test_qam_llr_rejects_non_positive_noise_variance():
+    with pytest.raises(ValueError):
+        qam_demodulate_llr(
+            np.asarray([1.0 + 1.0j]),
+            2,
+            noise_variance=0.0,
+        )
