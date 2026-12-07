@@ -22,7 +22,7 @@ from .fec import (
     append_crc16,
     convolutional_encode_rate_matched,
     verify_crc16,
-    viterbi_decode_rate_matched,
+    viterbi_decode_rate_matched_soft,
 )
 from .ofdma_channel import OFDMALinkConfig, OFDMAChannelRealization
 
@@ -112,7 +112,7 @@ class SampledOFDMResult:
                 "data_bits_tested": self.data_bits_tested,
                 "data_bit_errors": self.data_bit_errors,
                 "raw_ber_pre_fec": self.raw_ber_pre_fec,
-                "fec_model": "K=7 rate-1/2 convolutional mother code, punctured to the scheduled coded-bit budget; hard-decision Viterbi decoding",
+                "fec_model": "K=7 rate-1/2 convolutional mother code, punctured to the scheduled coded-bit budget; max-log QAM LLRs and soft-decision Viterbi decoding",
                 "fec_decoded_bits": self.fec_decoded_bits,
                 "fec_bit_errors_after_viterbi": self.fec_bit_errors,
                 "fec_ber_after_viterbi": self.fec_bit_errors / self.fec_decoded_bits if self.fec_decoded_bits else 0.0,
@@ -150,7 +150,8 @@ class SampledOFDMResult:
                 "Known pilot symbols are inserted at the configured pilot subcarriers. The receiver obtains LS estimates Y/P and linearly interpolates between pilot locations.",
                 "The scheduler can accept pilot-derived CQI from a previous frame. Only user/resource-block pairs that were actually measured receive new feedback; all others require stale-value handling by the multi-frame controller.",
                 "Each scheduled packet includes a CRC-16/CCITT-FALSE checksum and is encoded by a K=7 rate-1/2 convolutional mother code; deterministic puncturing rate-matches it to the allocated data resource elements.",
-                "The receiver runs a hard-decision Viterbi decoder and checks the recovered packet CRC. A packet counts as delivered only when it was scheduler-complete and its CRC passes.",
+                "The receiver computes max-log QAM bit LLRs, runs a soft-decision Viterbi decoder and checks the recovered packet CRC. A packet counts as delivered only when it was scheduler-complete and its CRC passes.",
+
                 "The effective puncturing rate is derived from the exact per-user resource allocation; it is a research coding profile and is not claimed to match a standardized WMAS PHY.",
                 "There is no retransmission, HARQ, audio codec, or perceptual audio-quality model.",
                 "OFDMA resource blocks are orthogonal only with aligned timing and negligible residual CFO. Independent nonzero portable CFOs create inter-carrier and inter-user interference because no CFO estimator/corrector is applied. External co-channel interference, receiver blocking, antenna patterns, polarization and RF front-end nonlinearity are not modeled.",
@@ -219,6 +220,46 @@ def qam_demodulate(
     i_bits = ((i_binary[:, None] >> shifts[None, :]) & 1).astype(np.uint8)
     q_bits = ((q_binary[:, None] >> shifts[None, :]) & 1).astype(np.uint8)
     return np.concatenate((i_bits, q_bits), axis=1).reshape(-1)
+
+
+def qam_demodulate_llr(
+    symbols: np.ndarray,
+    modulation_bits_per_symbol: int,
+    noise_variance: float | np.ndarray,
+) -> np.ndarray:
+    """Return max-log LLRs with positive values favoring bit zero."""
+    values = np.asarray(symbols, dtype=np.complex128).reshape(-1)
+    if modulation_bits_per_symbol not in {2, 4, 6, 8}:
+        raise ValueError("square QAM supports 2, 4, 6, or 8 bits per symbol")
+    variance = np.asarray(noise_variance, dtype=np.float64)
+    try:
+        variance = np.broadcast_to(variance, values.shape)
+    except ValueError as exc:
+        raise ValueError("noise_variance must be scalar or one value per QAM symbol") from exc
+    if not np.all(np.isfinite(variance)) or np.any(variance <= 0.0):
+        raise ValueError("noise_variance must contain finite values greater than zero")
+
+    shifts = np.arange(
+        modulation_bits_per_symbol - 1, -1, -1, dtype=np.int64
+    )
+    labels = (
+        (np.arange(1 << modulation_bits_per_symbol, dtype=np.int64)[:, None]
+         >> shifts[None, :])
+        & 1
+    ).astype(np.uint8)
+    constellation = qam_modulate(labels.reshape(-1), modulation_bits_per_symbol)
+    distances = np.abs(values[:, None] - constellation[None, :]) ** 2
+
+    llrs = np.empty((values.size, modulation_bits_per_symbol), dtype=np.float64)
+    for bit_index in range(modulation_bits_per_symbol):
+        zero_candidates = labels[:, bit_index] == 0
+        one_candidates = ~zero_candidates
+        minimum_zero = np.min(distances[:, zero_candidates], axis=1)
+        minimum_one = np.min(distances[:, one_candidates], axis=1)
+        llrs[:, bit_index] = (
+            (minimum_one - minimum_zero) / variance
+        )
+    return np.clip(llrs, -100.0, 100.0).reshape(-1)
 
 
 def _interpolate_pilot_channel(
@@ -443,7 +484,7 @@ def simulate_sampled_ofdma_frame(
     user_evm_errors = np.zeros(config.microphones, dtype=float)
     user_evm_references = np.zeros(config.microphones, dtype=float)
     block_rows: list[dict[str, Any]] = []
-    received_coded_by_user: list[list[np.ndarray]] = [
+    received_coded_llrs_by_user: list[list[np.ndarray]] = [
         [] for _ in range(config.microphones)
     ]
     pilot_cqi_sum = np.zeros(
@@ -503,12 +544,18 @@ def simulate_sampled_ofdma_frame(
             1e-12 + 0.0j,
         )
         equalized = normalized_fft[record["data_bins"]] / safe_channel
-        decoded_bits = qam_demodulate(
+        equalized_noise_variance = (
+            fft_size * noise_variance_mw
+            / (tx_scale**2 * np.maximum(np.abs(safe_channel) ** 2, 1e-24))
+        )
+        received_llrs = qam_demodulate_llr(
             equalized,
             int(record["modulation_bits"]),
+            equalized_noise_variance,
         )
+        decoded_bits = (received_llrs < 0.0).astype(np.uint8)
         transmitted_bits = record["bits"]
-        received_coded_by_user[user].append(decoded_bits)
+        received_coded_llrs_by_user[user].append(received_llrs)
         errors = int(np.count_nonzero(decoded_bits != transmitted_bits))
         bits_count = int(transmitted_bits.size)
         symbol_bit_errors = np.any(
@@ -583,16 +630,16 @@ def simulate_sampled_ofdma_frame(
             puncture_mask = context["puncture_mask"]
             if puncture_mask is None:
                 raise ArithmeticError("A scheduler-complete packet has no decodable FEC codeword")
-            received_stream_parts = received_coded_by_user[user_index]
+            received_stream_parts = received_coded_llrs_by_user[user_index]
             received_stream = (
                 np.concatenate(received_stream_parts)
                 if received_stream_parts
-                else np.empty(0, dtype=np.uint8)
+                else np.empty(0, dtype=np.float64)
             )
             coded_count = int(np.count_nonzero(puncture_mask))
             if received_stream.size < coded_count:
-                raise ArithmeticError("Received coded stream is shorter than its FEC puncture mask")
-            decoded_packet = viterbi_decode_rate_matched(
+                raise ArithmeticError("Received coded LLR stream is shorter than its FEC puncture mask")
+            decoded_packet = viterbi_decode_rate_matched_soft(
                 received_stream[:coded_count],
                 int(context["packet_bits"].size),
                 puncture_mask,
