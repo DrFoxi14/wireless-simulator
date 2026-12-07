@@ -235,7 +235,10 @@ def schedule_adaptive_ofdma_frame(
         if decode_success:
             successful_units += 1
             successful_per_user[user_index] += 1
-            payload_bits = int(bits_per_unit[user_index, rb_index])
+            payload_bits = min(
+                int(bits_per_unit[user_index, rb_index]),
+                int(remaining_bits[user_index]),
+            )
             delivered_bits[user_index] += payload_bits
             remaining_bits[user_index] = max(
                 0, packet_bits - delivered_bits[user_index]
