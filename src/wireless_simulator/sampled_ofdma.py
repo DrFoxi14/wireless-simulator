@@ -205,17 +205,21 @@ def simulate_sampled_ofdma_frame(
     channel: OFDMAChannelRealization | None = None,
     cqi_feedback_snr_db: np.ndarray | None = None,
     service_age_frames: np.ndarray | None = None,
+    frame_index: int = 0,
 ) -> SampledOFDMResult:
     """Generate, propagate and receive one synchronized multiuser OFDM uplink frame."""
     config.validate()
+    if frame_index < 0:
+        raise ValueError("frame_index must be >= 0")
     schedule = schedule_adaptive_ofdma_frame(
         config,
         channel=channel,
         cqi_feedback_snr_db=cqi_feedback_snr_db,
         service_age_frames=service_age_frames,
+        tie_breaker_seed=config.seed + 1 + frame_index * 1009,
     )
     channel = schedule.channel
-    rng = np.random.default_rng(config.seed + 101)
+    rng = np.random.default_rng(config.seed + 101 + frame_index * 104729)
 
     fft_size = channel.fft_size
     sample_rate = channel.sample_rate_hz
