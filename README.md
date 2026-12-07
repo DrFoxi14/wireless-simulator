@@ -19,7 +19,7 @@ The primary research question is how 100–1,000 active audio transmitters can s
 - **CQI-aware adaptive OFDMA:** selects a per-user/per-block MCS from estimated SNR, greedily allocates resource units, and counts failed allocations when true SNR does not meet the selected threshold.
 - **Browser preview:** editable indoor scenario, local real-valued BPSK chip-block simulation, spatial view, weakest-link table, BER distribution, and bitrate sanity check.
 
-The TDMA and OFDMA schedulers are deterministic resource allocators. The adaptive OFDMA layer now includes a statistical frequency-selective channel and noisy per-resource-block CQI, but it still is not a sampled OFDM waveform, pilot-based channel estimator, FEC decoder, or audio-codec simulation.
+The adaptive OFDMA layer includes a statistical frequency-selective channel and noisy per-resource-block CQI. The sampled OFDM command additionally implements IFFT/FFT, cyclic prefix, explicit pilot symbols, LS channel estimates, interpolation, equalization and uncoded QAM demodulation. It is not a standards-compliant WMAS PHY, FEC decoder, or audio-codec simulation.
 
 ## Install and test
 
@@ -62,6 +62,13 @@ Run the frequency-selective indoor channel and CQI-aware adaptive scheduler:
 ~~~
 wireless-ofdma-adaptive --config configs/adaptive_ofdma_1000_6mhz.json --out results/adaptive-ofdma-6mhz
 wireless-ofdma-adaptive --config configs/adaptive_ofdma_1000_8mhz.json --out results/adaptive-ofdma-8mhz
+~~~
+
+Run the sampled complex-baseband OFDM receiver with pilot channel estimation:
+
+~~~bash
+wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_6mhz.json --out results/ofdma-waveform-6mhz
+wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz.json --out results/ofdma-waveform-8mhz
 ~~~
 
 The OFDMA reference numerology is configurable: 15 kHz subcarrier spacing, 4.7 μs cyclic prefix, 12 subcarriers per resource block, 10% edge guard, and a 20 μs TDD switching guard. It is an engineering assumption, not a standardized WMAS waveform.
