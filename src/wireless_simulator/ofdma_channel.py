@@ -36,6 +36,7 @@ class OFDMALinkConfig(OFDMAConfig):
     multipath_taps: int = 6
     delay_profile_decay_us: float = 1.5
     cqi_estimation_error_db_rms: float = 1.5
+    residual_cfo_std_hz: float = 0.0
     hall_width_m: float = 30.0
     hall_depth_m: float = 20.0
     seed: int = 20261207
@@ -59,6 +60,7 @@ class OFDMALinkConfig(OFDMAConfig):
             ("rician_k_db", self.rician_k_db),
             ("max_delay_us", self.max_delay_us),
             ("cqi_estimation_error_db_rms", self.cqi_estimation_error_db_rms),
+            ("residual_cfo_std_hz", self.residual_cfo_std_hz),
         ):
             if not isfinite(value) or value < 0.0:
                 raise ValueError(f"{name} must be finite and >= 0")
