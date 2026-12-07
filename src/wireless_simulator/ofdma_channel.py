@@ -22,8 +22,9 @@ from .ofdma_scheduler import OFDMAConfig
 
 @dataclass(frozen=True)
 class OFDMALinkConfig(OFDMAConfig):
-    """OFDMA configuration with indoor propagation and CQI parameters."""
+    """OFDMA configuration with pilots and indoor propagation parameters."""
 
+    pilot_spacing_subcarriers: int = 6
     carrier_frequency_hz: float = 600_000_000.0
     tx_power_dbm: float = 10.0
     receiver_noise_figure_db: float = 7.0
@@ -71,6 +72,23 @@ class OFDMALinkConfig(OFDMAConfig):
             raise ValueError("multipath_taps must be >= 1")
         if self.max_delay_us == 0.0 and self.multipath_taps > 1:
             raise ValueError("max_delay_us must be > 0 when multipath_taps > 1")
+        if not 2 <= self.pilot_spacing_subcarriers <= self.subcarriers_per_resource_block:
+            raise ValueError("pilot_spacing_subcarriers must be between 2 and RB width")
+        if len(self.data_subcarrier_indices) < 1:
+            raise ValueError("pilot pattern leaves no data subcarriers")
+
+    @property
+    def pilot_subcarrier_indices(self) -> tuple[int, ...]:
+        positions = list(range(0, self.subcarriers_per_resource_block, self.pilot_spacing_subcarriers))
+        final_position = self.subcarriers_per_resource_block - 1
+        if positions[-1] != final_position:
+            positions.append(final_position)
+        return tuple(positions)
+
+    @property
+    def data_subcarrier_indices(self) -> tuple[int, ...]:
+        pilot_set = set(self.pilot_subcarrier_indices)
+        return tuple(i for i in range(self.subcarriers_per_resource_block) if i not in pilot_set)
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "OFDMALinkConfig":
@@ -93,6 +111,7 @@ class OFDMAChannelRealization:
     subcarrier_frequency_offsets_hz: np.ndarray
     tap_delays_us: np.ndarray
     normalized_tap_powers: np.ndarray
+    channel_taps: np.ndarray
     channel_response: np.ndarray
     true_snr_by_resource_block_db: np.ndarray
     estimated_snr_by_resource_block_db: np.ndarray
@@ -104,6 +123,14 @@ class OFDMAChannelRealization:
     @property
     def active_subcarriers(self) -> int:
         return int(self.channel_response.shape[1])
+
+    @property
+    def fft_size(self) -> int:
+        return 1 << (self.active_subcarriers - 1).bit_length()
+
+    @property
+    def sample_rate_hz(self) -> float:
+        return self.fft_size * self.config.subcarrier_spacing_hz
 
     @property
     def resource_block_bandwidth_hz(self) -> float:
@@ -128,7 +155,11 @@ class OFDMAChannelRealization:
         return {
             "model": "indoor_frequency_selective_tapped_delay_line",
             "config": asdict(self.config),
-            "receiver_noise_power_dbm_over_channel": self.noise_power_dbm,
+            "receiver_noise_power_dbm_over_one_resource_block": self.noise_power_dbm,
+            "fft_size": self.fft_size,
+            "sample_rate_hz": self.sample_rate_hz,
+            "pilot_subcarrier_indices_in_resource_block": list(self.config.pilot_subcarrier_indices),
+            "data_subcarrier_indices_in_resource_block": list(self.config.data_subcarrier_indices),
             "resource_blocks": self.resource_blocks,
             "active_subcarriers": self.active_subcarriers,
             "resource_block_bandwidth_hz": self.resource_block_bandwidth_hz,
@@ -168,7 +199,9 @@ class OFDMAChannelRealization:
         }
 
 
-def _tap_profile(config: OFDMALinkConfig) -> tuple[np.ndarray, np.ndarray]:
+def _tap_profile(
+    config: OFDMALinkConfig, sample_rate_hz: float
+) -> tuple[np.ndarray, np.ndarray]:
     """Build deterministic tap delays and a normalized exponential PDP."""
     if config.multipath_taps == 1:
         delays_us = np.asarray([0.0], dtype=float)
@@ -176,6 +209,8 @@ def _tap_profile(config: OFDMALinkConfig) -> tuple[np.ndarray, np.ndarray]:
         delays_us = np.linspace(
             0.0, config.max_delay_us, config.multipath_taps, dtype=float
         )
+    delay_samples = np.rint(delays_us * 1e-6 * sample_rate_hz).astype(int)
+    delays_us = delay_samples.astype(float) / sample_rate_hz * 1e6
     powers = np.exp(-delays_us / config.delay_profile_decay_us)
     powers /= np.sum(powers)
     return delays_us, powers
@@ -223,12 +258,15 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
     shadowing_db = rng.normal(0.0, config.shadowing_std_db, size=config.microphones)
     received_power_dbm = config.tx_power_dbm - path_loss - shadowing_db
 
-    tap_delays_us, tap_powers = _tap_profile(config)
+    tap_delays_us, tap_powers = _tap_profile(config, sample_rate_hz)
     tap_delays_s = tap_delays_us * 1e-6
     delay_phasors = np.exp(
         -2j * np.pi * tap_delays_s[:, None] * carrier_offsets[None, :]
     )
 
+    taps_by_user = np.empty(
+        (config.microphones, config.multipath_taps), dtype=np.complex128
+    )
     response = np.empty(
         (config.microphones, active_subcarriers), dtype=np.complex128
     )
@@ -242,6 +280,7 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
             k_linear = 10.0 ** (config.rician_k_db / 10.0)
             taps = taps / np.sqrt(k_linear + 1.0)
             taps[0] += np.sqrt(k_linear / (k_linear + 1.0))
+        taps_by_user[user, :] = taps
         response[user, :] = np.sum(taps[:, None] * delay_phasors, axis=0)
 
     gains = np.abs(response).reshape(
@@ -250,8 +289,11 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
         config.subcarriers_per_resource_block,
     ) ** 2
     mean_gain_by_rb = np.mean(gains, axis=2)
+    resource_block_bandwidth_hz = (
+        config.subcarriers_per_resource_block * config.subcarrier_spacing_hz
+    )
     noise_power_dbm = thermal_noise_dbm(
-        config.channel_bandwidth_hz,
+        resource_block_bandwidth_hz,
         config.receiver_noise_figure_db,
     )
     average_link_snr_db = received_power_dbm - noise_power_dbm
@@ -274,6 +316,7 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
         subcarrier_frequency_offsets_hz=carrier_offsets,
         tap_delays_us=tap_delays_us,
         normalized_tap_powers=tap_powers,
+        channel_taps=taps_by_user,
         channel_response=response,
         true_snr_by_resource_block_db=true_snr,
         estimated_snr_by_resource_block_db=estimated_snr,
