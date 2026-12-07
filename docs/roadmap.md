@@ -49,7 +49,8 @@
 - Track scheduler-complete packets separately from CRC-verified packet delivery.
 - Use CRC-verified delivery for per-user service age, service counts and Jain fairness.
 - Run 1,000-microphone multi-frame 6 MHz and 8 MHz reference studies in CI.
-- Residual CFO, phase noise, Doppler, feedback delay as an RF timing mechanism, retransmission and queueing remain next.
+- Optional per-portable residual CFO injection and measured inter-carrier interference in the sampled OFDM receiver.
+- CFO estimation/correction, phase noise, Doppler, timing advance, retransmission and queueing remain next.
 - Add time-varying frequency-selective fading, packet error and outage curves at 32, 64, 128, 256, 500 and 1,000 devices.
 
 ## v0.7 — Packet integrity and basic FEC (implemented, limited)
