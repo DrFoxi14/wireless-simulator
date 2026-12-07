@@ -39,9 +39,13 @@ where:
 - `T_p` is the packet interval in seconds;
 - `alpha` is additional transport overhead.
 
-The shared-carrier payload budget is:
+The payload rate while the uplink is active is:
 
-`C = B · b · r_{FEC} · (1 - eta_{PHY}) · (1 - m) · d_{UL}`
+`C_{radio} = B · b · r_{FEC} · (1 - eta_{PHY}) · (1 - m)`
+
+The average shared-carrier payload budget before TDMA guard intervals is:
+
+`C = C_{radio} · d_{UL}`
 
 where:
 - `B` is the occupied RF channel bandwidth;
@@ -53,11 +57,11 @@ where:
 
 OFDMA's initial capacity bound is `floor(C / R_mic)`.
 
-For TDMA/TDD, every microphone's packet also consumes a guard interval `g`. With one packet every `T_p`, the idealized single-carrier bound is:
+For TDMA/TDD, every microphone's packet also consumes a guard interval `g`. With one packet every `T_p`, the uplink data-time fraction left after the guard intervals is `d_UL - N g/T_p`. The bound is:
 
-`N · R_mic <= C · (1 - N g/T_p)`
+`N · R_mic <= C_radio · (d_UL - N g/T_p)`
 
-which makes synchronization and guard-time efficiency visible. This is a resource-budget model; it does not yet simulate OFDM symbols, pilots, channel estimation, retransmission, or packet-error behavior.
+The corresponding integer limit is `floor(C / (R_mic + C_radio · g/T_p))`. The frame scheduler also rounds each packet to a whole bit and places its airtime and guard interval explicitly inside the configured uplink window. This avoids counting the uplink fraction twice or undercharging guard time. It is still a deterministic resource schedule, not a radio waveform or packet-error simulation.
 
 The CDMA interference bound is deliberately simple and optimistic:
 
@@ -96,7 +100,7 @@ The current deterministic model returns the following integer limits:
 
 | Access family | Links per 6 MHz carrier | Nominal 6 MHz carriers for 1,000 links |
 |---|---:|---:|
-| WMAS-style TDMA/TDD | 71 | 15 |
+| WMAS-style TDMA/TDD | 70 | 15 |
 | OFDMA resource allocation | 72 | 14 |
 | DSSS/CDMA equal-power bound | 10 | 100 |
 | Narrowband FDMA at 125 kHz spacing | 48 | 21 |
@@ -105,6 +109,16 @@ These are **model outputs**, not measured product specifications. The 125 kHz FD
 
 The first useful design conclusion is that a scheduled broadband carrier is substantially more promising than assigning one small narrowband channel to each microphone or relying on spreading codes alone. It still does not fit 1,000 of these audio links into a single 6 MHz carrier. The nominal carrier count means multiple adjacent or coordinated carriers inside the same broader PMSE tuning allocation, where the band plan and local coordination permit them.
 
+
+### Executable TDMA frame schedule
+
+The exact packet-slot timing can be inspected with:
+
+```bash
+wireless-tdma-frame --config configs/wmas_1000_6mhz.json --out results/wmas_1000_6mhz/tdma-frame.json
+```
+
+For the reference profile, the scheduler calculates a 639-bit packet, approximately 55.47 microseconds of data airtime at the assumed PHY rate, plus a 1 microsecond guard interval. The 4 ms uplink window therefore fits 70 complete packet slots. For 1,000 microphones, 930 packets miss that single-frame deadline in this one-carrier case. The scheduler does not silently pretend those packets were delivered.
 
 ## What a credible path to 1,000 looks like
 
