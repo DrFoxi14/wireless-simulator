@@ -5,6 +5,7 @@ on:
   pull_request:
 
 jobs:
+  # Matrix validates packet FEC/CRC and sampled OFDM impairments across supported Python versions.
   unit-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
