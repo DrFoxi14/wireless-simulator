@@ -72,6 +72,11 @@ def test_sampled_ofdm_frame_runs_ifft_cp_fft_and_pilot_estimation():
     assert result.channel_estimation_nmse < 0.05
     assert result.pilot_estimation_nmse < 0.05
     assert result.schedule.scheduled_microphones == 12
+    assert result.crc_packets_tested == 12
+    assert result.crc_packets_passed == 12
+    assert result.packet_delivery_rate == pytest.approx(1.0)
+    assert result.fec_decoded_bits > 0
+    assert result.fec_bit_errors == 0
     json.dumps(result.summary(), allow_nan=False)
 
 
