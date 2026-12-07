@@ -154,3 +154,36 @@ def test_reference_case_access_family_limits_are_reproducible():
     assert schemes["dsss_cdma"]["carriers_required"] == 100
     assert schemes["narrowband_fdma"]["max_microphones_per_carrier"] == 48
     assert schemes["narrowband_fdma"]["carriers_required"] == 21
+
+
+def test_european_8mhz_reference_limits_are_reproducible():
+    result = evaluate_capacity(
+        CapacityConfig(
+            microphones=1000,
+            channel_bandwidth_hz=8_000_000.0,
+            audio_bitrate_bps=96_000.0,
+            packet_interval_ms=5.0,
+            packet_overhead_bytes=16,
+            transport_overhead_fraction=0.05,
+            modulation_bits_per_symbol=4.0,
+            fec_code_rate=0.75,
+            phy_overhead_fraction=0.20,
+            uplink_time_fraction=0.80,
+            capacity_reserve_fraction=0.20,
+            tdma_guard_us_per_packet=1.0,
+            fdma_channel_spacing_hz=125_000.0,
+            target_ebn0_db=7.0,
+        )
+    )
+    schemes = result.scheme_results
+
+    assert result.required_rate_per_microphone_bps == pytest.approx(127_680.0)
+    assert result.net_payload_capacity_bps == pytest.approx(12_288_000.0)
+    assert schemes["wmas_tdma_tdd"]["max_microphones_per_carrier"] == 93
+    assert schemes["wmas_tdma_tdd"]["carriers_required"] == 11
+    assert schemes["ofdma"]["max_microphones_per_carrier"] == 96
+    assert schemes["ofdma"]["carriers_required"] == 11
+    assert schemes["dsss_cdma"]["max_microphones_per_carrier"] == 13
+    assert schemes["dsss_cdma"]["carriers_required"] == 77
+    assert schemes["narrowband_fdma"]["max_microphones_per_carrier"] == 64
+    assert schemes["narrowband_fdma"]["carriers_required"] == 16
