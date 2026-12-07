@@ -142,11 +142,17 @@ def _resource_cells(
 
 def schedule_adaptive_ofdma_frame(
     config: OFDMALinkConfig,
+    channel: OFDMAChannelRealization | None = None,
+    cqi_feedback_snr_db: np.ndarray | None = None,
+    service_age_frames: np.ndarray | None = None,
 ) -> AdaptiveOFDMAScheduleResult:
-    """Schedule periodic packets using per-user/per-RB estimated channel quality."""
+    """Schedule packets using pilot feedback and multi-frame service-age fairness."""
     config.validate()
     profiles = _allowed_profiles(config)
-    channel = build_ofdma_channel(config)
+    if channel is None:
+        channel = build_ofdma_channel(config)
+    elif channel.config != config:
+        raise ValueError("channel configuration must match scheduler configuration")
 
     frame_s = config.packet_interval_ms / 1000.0
     symbol_useful_s = 1.0 / config.subcarrier_spacing_hz
@@ -224,18 +230,19 @@ def schedule_adaptive_ofdma_frame(
     successful_units = 0
     failed_units = 0
 
-    # A packet is a deadline-bound audio unit. Allocate enough blocks to finish
-    # one packet before moving to the next portable; otherwise a large overloaded
-    # population would receive one partial block each and every packet would miss
-    # its 5 ms deadline. Higher median CQI is served first in this single-frame
-    # feasibility experiment. The seeded tie-breaker avoids a permanent ID bias.
+    # Packet completion first, but starvation age outranks raw link quality.
+    # This prevents the same high-SNR microphones winning every consecutive frame.
     tie_order = np.random.default_rng(config.seed + 1).permutation(config.microphones)
     tie_rank = np.empty(config.microphones, dtype=np.int64)
     tie_rank[tie_order] = np.arange(config.microphones, dtype=np.int64)
     median_cqi = np.median(estimated_snr, axis=1)
     user_priority = sorted(
         range(config.microphones),
-        key=lambda user: (-float(median_cqi[user]), int(tie_rank[user])),
+        key=lambda user: (
+            -int(service_age[user]),
+            -float(median_cqi[user]),
+            int(tie_rank[user]),
+        ),
     )
 
     for user_index in user_priority:
