@@ -131,3 +131,39 @@ def test_feedback_loop_rejects_invalid_run_parameters(frames, rho):
             frame_count=frames,
             temporal_correlation=rho,
         )
+
+
+
+def test_multi_site_channel_evolution_preserves_primary_cqi_association():
+    config = small_config(receiver_site_count=3)
+    initial = build_ofdma_channel(config)
+    evolved = evolve_ofdma_channel(
+        initial,
+        frame_index=1,
+        temporal_correlation=0.95,
+    )
+    repeated = evolve_ofdma_channel(
+        initial,
+        frame_index=1,
+        temporal_correlation=0.95,
+    )
+
+    np.testing.assert_array_equal(
+        evolved.selected_receiver_site_by_user,
+        initial.selected_receiver_site_by_user,
+    )
+    np.testing.assert_allclose(
+        evolved.channel_taps_by_site_user,
+        repeated.channel_taps_by_site_user,
+    )
+    assert evolved.channel_taps_by_site_user.shape == (3, 50, 6)
+    assert evolved.true_snr_by_site_user_rb_db.shape == (
+        3, 50, evolved.resource_blocks
+    )
+    np.testing.assert_allclose(
+        evolved.true_snr_by_resource_block_db,
+        evolved.true_snr_by_site_user_rb_db[
+            initial.selected_receiver_site_by_user,
+            np.arange(config.microphones),
+        ],
+    )
