@@ -37,6 +37,7 @@ class OFDMALinkConfig(OFDMAConfig):
     delay_profile_decay_us: float = 1.5
     cqi_estimation_error_db_rms: float = 1.5
     residual_cfo_std_hz: float = 0.0
+    receiver_site_count: int = 1
     hall_width_m: float = 30.0
     hall_depth_m: float = 20.0
     seed: int = 20261207
@@ -64,6 +65,12 @@ class OFDMALinkConfig(OFDMAConfig):
         ):
             if not isfinite(value) or value < 0.0:
                 raise ValueError(f"{name} must be finite and >= 0")
+        if (
+            isinstance(self.receiver_site_count, bool)
+            or int(self.receiver_site_count) != self.receiver_site_count
+            or not 1 <= self.receiver_site_count <= 16
+        ):
+            raise ValueError("receiver_site_count must be an integer from 1 to 16")
         if self.receiver_noise_figure_db > 30.0:
             raise ValueError("receiver_noise_figure_db must be <= 30 dB")
         if self.shadowing_std_db > 30.0:
@@ -108,6 +115,14 @@ class OFDMAChannelRealization:
     config: OFDMALinkConfig
     user_positions_m: np.ndarray
     distances_m: np.ndarray
+    receiver_site_positions_m: np.ndarray
+    distances_by_receiver_site_m: np.ndarray
+    received_power_dbm_by_site_user: np.ndarray
+    channel_taps_by_site_user: np.ndarray
+    channel_response_by_site_user: np.ndarray
+    true_snr_by_site_user_rb_db: np.ndarray
+    estimated_snr_by_site_user_rb_db: np.ndarray
+    selected_receiver_site_by_user: np.ndarray
     received_power_dbm: np.ndarray
     noise_power_dbm: float
     subcarrier_frequency_offsets_hz: np.ndarray
@@ -155,8 +170,21 @@ class OFDMAChannelRealization:
             true, 0.05, axis=1
         )
         return {
-            "model": "indoor_frequency_selective_tapped_delay_line",
+            "model": "indoor_frequency_selective_tapped_delay_line_with_receiver_site_selection",
             "config": asdict(self.config),
+            "receiver_sites": {
+                "count": int(self.receiver_site_positions_m.shape[0]),
+                "positions_m": self.receiver_site_positions_m.tolist(),
+                "selected_site_by_microphone": self.selected_receiver_site_by_user.tolist(),
+                "microphone_count_by_site": np.bincount(
+                    self.selected_receiver_site_by_user,
+                    minlength=self.receiver_site_positions_m.shape[0],
+                ).tolist(),
+                "median_received_power_dbm_by_site": np.median(
+                    self.received_power_dbm_by_site_user, axis=1
+                ).tolist(),
+                "selection_policy": "best_site_by_median_true_resource_block_snr_per_microphone",
+            },
             "receiver_noise_power_dbm_over_one_resource_block": self.noise_power_dbm,
             "fft_size": self.fft_size,
             "sample_rate_hz": self.sample_rate_hz,
@@ -190,7 +218,8 @@ class OFDMAChannelRealization:
                 per_user_spread, [0.05, 0.50, 0.95]
             ).tolist(),
             "model_boundaries": [
-                "One central receive point is located at the hall centre; portable locations are uniform over the rectangular floor plan.",
+                "Receiver sites are placed on a deterministic grid. Each microphone is associated with the site having the highest median true resource-block SNR.",
+                "This is best-site selection, not coherent maximal-ratio combining, soft-information combining, or packet-level multi-site decoding.",
                 "Path loss uses a log-distance model referenced to free-space Friis loss at one metre.",
                 "The tapped-delay-line profile is an assumed exponential power-delay profile, not a measured room impulse response.",
                 "Maximum path delay and coherence bandwidth are related by the approximate Bc = 1/tau_max rule.",
@@ -216,6 +245,28 @@ def _tap_profile(
     powers = np.exp(-delays_us / config.delay_profile_decay_us)
     powers /= np.sum(powers)
     return delays_us, powers
+
+
+def _receiver_site_grid(
+    site_count: int,
+    hall_width_m: float,
+    hall_depth_m: float,
+) -> np.ndarray:
+    """Place receive sites on an even, deterministic grid inside the hall."""
+    if site_count == 1:
+        return np.asarray(
+            [[hall_width_m / 2.0, hall_depth_m / 2.0]], dtype=float
+        )
+    columns = int(np.ceil(np.sqrt(site_count)))
+    rows = int(np.ceil(site_count / columns))
+    positions: list[tuple[float, float]] = []
+    for row in range(rows):
+        sites_in_row = min(columns, site_count - row * columns)
+        y = (row + 0.5) * hall_depth_m / rows
+        for column in range(sites_in_row):
+            x = (column + 0.5) * hall_width_m / sites_in_row
+            positions.append((x, y))
+    return np.asarray(positions, dtype=float)
 
 
 def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
@@ -251,20 +302,31 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
     x = rng.uniform(0.0, config.hall_width_m, size=config.microphones)
     y = rng.uniform(0.0, config.hall_depth_m, size=config.microphones)
     positions = np.column_stack((x, y))
-    base_position = np.asarray(
-        [config.hall_width_m / 2.0, config.hall_depth_m / 2.0]
+    receiver_site_positions = _receiver_site_grid(
+        config.receiver_site_count,
+        config.hall_width_m,
+        config.hall_depth_m,
     )
-    distances = np.maximum(
-        np.linalg.norm(positions - base_position[None, :], axis=1), 1.0
+    distances_by_site = np.maximum(
+        np.linalg.norm(
+            receiver_site_positions[:, None, :] - positions[None, :, :],
+            axis=2,
+        ),
+        1.0,
     )
-
-    path_loss = log_distance_path_loss_db(
-        distances,
+    path_loss_by_site = log_distance_path_loss_db(
+        distances_by_site,
         config.carrier_frequency_hz,
         config.path_loss_exponent,
     )
-    shadowing_db = rng.normal(0.0, config.shadowing_std_db, size=config.microphones)
-    received_power_dbm = config.tx_power_dbm - path_loss - shadowing_db
+    shadowing_db_by_site = rng.normal(
+        0.0,
+        config.shadowing_std_db,
+        size=(config.receiver_site_count, config.microphones),
+    )
+    received_power_by_site = (
+        config.tx_power_dbm - path_loss_by_site - shadowing_db_by_site
+    )
 
     tap_delays_us, tap_powers = _tap_profile(config, sample_rate_hz)
     tap_delays_s = tap_delays_us * 1e-6
@@ -272,31 +334,46 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
         -2j * np.pi * tap_delays_s[:, None] * carrier_offsets[None, :]
     )
 
-    taps_by_user = np.empty(
-        (config.microphones, config.multipath_taps), dtype=np.complex128
+    taps_by_site = np.empty(
+        (
+            config.receiver_site_count,
+            config.microphones,
+            config.multipath_taps,
+        ),
+        dtype=np.complex128,
     )
-    response = np.empty(
-        (config.microphones, active_subcarriers), dtype=np.complex128
+    response_by_site = np.empty(
+        (
+            config.receiver_site_count,
+            config.microphones,
+            active_subcarriers,
+        ),
+        dtype=np.complex128,
     )
-    for user in range(config.microphones):
-        diffuse = (
-            rng.normal(size=config.multipath_taps)
-            + 1j * rng.normal(size=config.multipath_taps)
-        ) / np.sqrt(2.0)
-        taps = diffuse * np.sqrt(tap_powers)
-        if config.channel_model == "rician":
-            k_linear = 10.0 ** (config.rician_k_db / 10.0)
-            taps = taps / np.sqrt(k_linear + 1.0)
-            taps[0] += np.sqrt(k_linear / (k_linear + 1.0))
-        taps_by_user[user, :] = taps
-        response[user, :] = np.sum(taps[:, None] * delay_phasors, axis=0)
+    for site_index in range(config.receiver_site_count):
+        for user in range(config.microphones):
+            diffuse = (
+                rng.normal(size=config.multipath_taps)
+                + 1j * rng.normal(size=config.multipath_taps)
+            ) / np.sqrt(2.0)
+            taps = diffuse * np.sqrt(tap_powers)
+            if config.channel_model == "rician":
+                k_linear = 10.0 ** (config.rician_k_db / 10.0)
+                taps = taps / np.sqrt(k_linear + 1.0)
+                taps[0] += np.sqrt(k_linear / (k_linear + 1.0))
+            taps_by_site[site_index, user, :] = taps
+            response_by_site[site_index, user, :] = np.sum(
+                taps[:, None] * delay_phasors,
+                axis=0,
+            )
 
-    gains = np.abs(response).reshape(
+    gains_by_site = np.abs(response_by_site).reshape(
+        config.receiver_site_count,
         config.microphones,
         resource_blocks,
         config.subcarriers_per_resource_block,
     ) ** 2
-    mean_gain_by_rb = np.mean(gains, axis=2)
+    mean_gain_by_site_rb = np.mean(gains_by_site, axis=3)
     resource_block_bandwidth_hz = (
         config.subcarriers_per_resource_block * config.subcarrier_spacing_hz
     )
@@ -304,21 +381,42 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
         resource_block_bandwidth_hz,
         config.receiver_noise_figure_db,
     )
-    average_link_snr_db = received_power_dbm - noise_power_dbm
-    true_snr = average_link_snr_db[:, None] + 10.0 * np.log10(
-        np.maximum(mean_gain_by_rb, np.finfo(float).tiny)
+    average_link_snr_by_site = received_power_by_site - noise_power_dbm
+    true_snr_by_site = average_link_snr_by_site[:, :, None] + 10.0 * np.log10(
+        np.maximum(mean_gain_by_site_rb, np.finfo(float).tiny)
     )
-    cqi_error = rng.normal(
+    cqi_error_by_site = rng.normal(
         0.0,
         config.cqi_estimation_error_db_rms,
-        size=(config.microphones, resource_blocks),
+        size=(
+            config.receiver_site_count,
+            config.microphones,
+            resource_blocks,
+        ),
     )
-    estimated_snr = true_snr + cqi_error
+    estimated_snr_by_site = true_snr_by_site + cqi_error_by_site
+    selected_sites = np.argmax(np.median(true_snr_by_site, axis=2), axis=0)
+    user_indices = np.arange(config.microphones)
+
+    distances = distances_by_site[selected_sites, user_indices]
+    received_power_dbm = received_power_by_site[selected_sites, user_indices]
+    taps_by_user = taps_by_site[selected_sites, user_indices, :]
+    response = response_by_site[selected_sites, user_indices, :]
+    true_snr = true_snr_by_site[selected_sites, user_indices, :]
+    estimated_snr = estimated_snr_by_site[selected_sites, user_indices, :]
 
     return OFDMAChannelRealization(
         config=config,
         user_positions_m=positions,
         distances_m=distances,
+        receiver_site_positions_m=receiver_site_positions,
+        distances_by_receiver_site_m=distances_by_site,
+        received_power_dbm_by_site_user=received_power_by_site,
+        channel_taps_by_site_user=taps_by_site,
+        channel_response_by_site_user=response_by_site,
+        true_snr_by_site_user_rb_db=true_snr_by_site,
+        estimated_snr_by_site_user_rb_db=estimated_snr_by_site,
+        selected_receiver_site_by_user=selected_sites,
         received_power_dbm=received_power_dbm,
         noise_power_dbm=float(noise_power_dbm),
         subcarrier_frequency_offsets_hz=carrier_offsets,
@@ -336,11 +434,12 @@ def evolve_ofdma_channel(
     frame_index: int,
     temporal_correlation: float = 0.95,
 ) -> OFDMAChannelRealization:
-    """Evolve a block-fading channel with correlated complex tap coefficients.
+    """Evolve all receiver-site channels with correlated complex tap coefficients.
 
-    Geometry, path loss, shadowing and the delay profile remain fixed. Diffuse
-    multipath taps follow a complex AR(1) process. The Rician LOS component, if
-    enabled, remains deterministic while its diffuse component evolves.
+    Geometry, site positions, path loss, shadowing and the delay profile remain
+    fixed. Diffuse multipath taps follow a complex AR(1) process independently
+    for each receiver-site/microphone link. Best-site association is recomputed
+    from the median true SNR in the new frame.
     """
     if frame_index < 1:
         raise ValueError("frame_index must be >= 1")
@@ -350,27 +449,28 @@ def evolve_ofdma_channel(
     config = previous.config
     rng = np.random.default_rng(config.seed + frame_index * 104729)
     tap_powers = previous.normalized_tap_powers
+    site_count = previous.receiver_site_positions_m.shape[0]
     innovation = (
-        rng.normal(size=previous.channel_taps.shape)
-        + 1j * rng.normal(size=previous.channel_taps.shape)
+        rng.normal(size=previous.channel_taps_by_site_user.shape)
+        + 1j * rng.normal(size=previous.channel_taps_by_site_user.shape)
     ) / np.sqrt(2.0)
-    innovation *= np.sqrt(tap_powers)[None, :]
+    innovation *= np.sqrt(tap_powers)[None, None, :]
     correlation_scale = np.sqrt(1.0 - temporal_correlation**2)
 
     if config.channel_model == "rician":
         k_linear = 10.0 ** (config.rician_k_db / 10.0)
         los = np.zeros(config.multipath_taps, dtype=np.complex128)
         los[0] = np.sqrt(k_linear / (k_linear + 1.0))
-        previous_diffuse = previous.channel_taps - los[None, :]
+        previous_diffuse = previous.channel_taps_by_site_user - los[None, None, :]
         innovation /= np.sqrt(k_linear + 1.0)
-        taps = (
-            los[None, :]
+        taps_by_site = (
+            los[None, None, :]
             + temporal_correlation * previous_diffuse
             + correlation_scale * innovation
         )
     else:
-        taps = (
-            temporal_correlation * previous.channel_taps
+        taps_by_site = (
+            temporal_correlation * previous.channel_taps_by_site_user
             + correlation_scale * innovation
         )
 
@@ -381,29 +481,54 @@ def evolve_ofdma_channel(
         * 1e-6
         * previous.subcarrier_frequency_offsets_hz[None, None, :]
     )
-    response = np.sum(taps[:, :, None] * delay_phasors, axis=1)
-    gains = np.abs(response).reshape(
+    response_by_site = np.sum(
+        taps_by_site[:, :, :, None] * delay_phasors[None, None, :, :],
+        axis=2,
+    )
+    gains_by_site = np.abs(response_by_site).reshape(
+        site_count,
         config.microphones,
         previous.resource_blocks,
         config.subcarriers_per_resource_block,
     ) ** 2
-    mean_gain_by_rb = np.mean(gains, axis=2)
-    average_link_snr_db = previous.received_power_dbm - previous.noise_power_dbm
-    true_snr = average_link_snr_db[:, None] + 10.0 * np.log10(
-        np.maximum(mean_gain_by_rb, np.finfo(float).tiny)
+    mean_gain_by_site_rb = np.mean(gains_by_site, axis=3)
+    average_link_snr_by_site = (
+        previous.received_power_dbm_by_site_user - previous.noise_power_dbm
     )
-    cqi_error = rng.normal(
+    true_snr_by_site = average_link_snr_by_site[:, :, None] + 10.0 * np.log10(
+        np.maximum(mean_gain_by_site_rb, np.finfo(float).tiny)
+    )
+    cqi_error_by_site = rng.normal(
         0.0,
         config.cqi_estimation_error_db_rms,
-        size=(config.microphones, previous.resource_blocks),
+        size=true_snr_by_site.shape,
     )
-    estimated_snr = true_snr + cqi_error
+    estimated_snr_by_site = true_snr_by_site + cqi_error_by_site
+    selected_sites = np.argmax(np.median(true_snr_by_site, axis=2), axis=0)
+    user_indices = np.arange(config.microphones)
+
+    distances = previous.distances_by_receiver_site_m[selected_sites, user_indices]
+    received_power_dbm = previous.received_power_dbm_by_site_user[
+        selected_sites, user_indices
+    ]
+    taps = taps_by_site[selected_sites, user_indices, :]
+    response = response_by_site[selected_sites, user_indices, :]
+    true_snr = true_snr_by_site[selected_sites, user_indices, :]
+    estimated_snr = estimated_snr_by_site[selected_sites, user_indices, :]
 
     return OFDMAChannelRealization(
         config=config,
         user_positions_m=previous.user_positions_m,
-        distances_m=previous.distances_m,
-        received_power_dbm=previous.received_power_dbm,
+        distances_m=distances,
+        receiver_site_positions_m=previous.receiver_site_positions_m,
+        distances_by_receiver_site_m=previous.distances_by_receiver_site_m,
+        received_power_dbm_by_site_user=previous.received_power_dbm_by_site_user,
+        channel_taps_by_site_user=taps_by_site,
+        channel_response_by_site_user=response_by_site,
+        true_snr_by_site_user_rb_db=true_snr_by_site,
+        estimated_snr_by_site_user_rb_db=estimated_snr_by_site,
+        selected_receiver_site_by_user=selected_sites,
+        received_power_dbm=received_power_dbm,
         noise_power_dbm=previous.noise_power_dbm,
         subcarrier_frequency_offsets_hz=previous.subcarrier_frequency_offsets_hz,
         tap_delays_us=previous.tap_delays_us,
