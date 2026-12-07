@@ -153,7 +153,7 @@ class SampledOFDMResult:
                 "The receiver runs a hard-decision Viterbi decoder and checks the recovered packet CRC. A packet counts as delivered only when it was scheduler-complete and its CRC passes.",
                 "The effective puncturing rate is derived from the exact per-user resource allocation; it is a research coding profile and is not claimed to match a standardized WMAS PHY.",
                 "There is no retransmission, HARQ, audio codec, or perceptual audio-quality model.",
-                "OFDMA resource blocks are orthogonal under the assumed common timing and no-CFO condition. External co-channel interference, receiver blocking, antenna patterns, polarization and RF front-end nonlinearity are not modeled.",
+                "OFDMA resource blocks are orthogonal only with aligned timing and negligible residual CFO. Independent nonzero portable CFOs create inter-carrier and inter-user interference because no CFO estimator/corrector is applied. External co-channel interference, receiver blocking, antenna patterns, polarization and RF front-end nonlinearity are not modeled.",
                 "The tapped-delay profile and MCS thresholds are configurable research assumptions, not measured venue data or a standardized WMAS PHY.",
             ],
         }
