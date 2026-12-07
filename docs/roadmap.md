@@ -57,7 +57,7 @@
 
 - CRC-16/CCITT-FALSE packet generation and receiver validation.
 - K=7 rate-1/2 convolutional mother code with deterministic puncturing/rate matching.
-- Hard-decision Viterbi decoding and separate scheduler-completion versus CRC-verified delivery metrics.
+- Max-log QAM LLR generation, soft-decision Viterbi decoding, and separate scheduler-completion versus CRC-verified delivery metrics.
 - Multi-frame fairness based on decoded, CRC-verified packets.
 - Project-defined coding mask; no claim of standardized WMAS coding or product-grade BLER.
 
