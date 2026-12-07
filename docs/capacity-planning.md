@@ -284,7 +284,9 @@ The scheduler evaluates the estimated SNR for every user and every resource bloc
 
 Only profiles within the configuration's modulation and FEC caps are available. The supplied reference profile caps modulation at 16-QAM and the code rate at 3/4. The thresholds are engineering assumptions used to compare adaptive scheduling behaviour; they are not taken from a normative WMAS MCS table and must be calibrated against a target radio, receiver implementation, and desired block-error rate.
 
-For each available resource-block/symbol unit, the scheduler calculates a greedy priority from the remaining fraction of the user's packet and the payload bits offered by that user's selected MCS on that block. It assigns the unit to the highest-priority eligible user. It then evaluates that allocation against the **true simulated SNR**:
+The single-frame policy is packet-completion-first. Portables are ordered by median estimated CQI (descending, with a seeded tie-breaker). For each portable, the scheduler ranks resource blocks by the selected MCS payload per unit and estimated SNR, then allocates available block/symbol units until that packet is complete or the frame runs out of resources. This avoids scattering one partial block among hundreds of microphones that then all miss their packet deadline. It deliberately maximizes complete packets for this one frame; it is **not** a multi-frame proportional-fair scheduler and can leave weaker links waiting. A future real-time scheduler needs queue age, session weights, and fairness across frames.
+
+Each allocation is then evaluated against the **true simulated SNR**:
 - if true SNR meets the selected MCS threshold, useful payload bits are delivered;
 - if true SNR is below the threshold, the unit is counted as a failed allocation and does not advance the packet;
 - a failed user/resource-block pair is not reused within the same frame because the channel is static over that frame in this model.
@@ -305,6 +307,27 @@ Each run writes:
 - `users.csv`: per-microphone distance, received power, true/estimated SNR summaries, packet completion and MCS allocation counts;
 - `channel_quality.csv`: true and estimated SNR for every microphone/resource-block pair;
 - `resource_grid.csv`: user IDs assigned to resource blocks over OFDM symbols.
+
+### Full-scale reference results
+
+The two 1,000-microphone scenarios were executed in GitHub Actions with seed 20261207. The values below come from the actual generated `summary.json` files, not from the analytical resource-budget formula alone.
+
+| Adaptive OFDMA result | 6 MHz | 8 MHz |
+|---|---:|---:|
+| Usable resource units in the 5 ms frame | 1,056 | 1,408 |
+| MCS on allocated resource units | 16-QAM 3/4 | 16-QAM 3/4 |
+| Allocated / successfully decoded resource units | 1,056 / 1,056 | 1,408 / 1,408 |
+| Complete microphone packets | **58** | **78** |
+| Packets missing the 5 ms deadline | 942 | 922 |
+| Failed units due to CQI over-estimation | 0 | 0 |
+| True SNR p05 / median / p95 | 46.69 / 58.40 / 72.09 dB | 45.42 / 57.14 / 70.84 dB |
+| Per-user frequency-selectivity spread p05 / median / p95 | 5.01 / 9.43 / 16.20 dB | 5.13 / 9.54 / 16.29 dB |
+
+Each packet needs 639 bits. Under the configured 16-QAM 3/4 profile, one resource-block/symbol unit carries 36 useful bits, so a packet needs 18 successful units. The grid therefore has enough units for 58 complete packets at 6 MHz and 78 at 8 MHz; the leftover units go to a partial packet that still misses its deadline.
+
+The high SNR and zero failed allocations are specific to this optimistic link-budget setup: 10 dBm configured transmit power, a 600 MHz carrier assumption, 7 dB receiver noise figure, a central receiver, no antenna/body losses, and no external co-channel interference or receiver blocking. All links remain above the configured 16-QAM 3/4 SNR threshold in this run. The result is therefore **capacity-limited, not fading-limited**, under these inputs. It does not mean a real 1,000-microphone venue would see zero packet errors.
+
+The generated `summary.json`, `users.csv`, `channel_quality.csv`, and `resource_grid.csv` files are attached to the [full-scale GitHub Actions run](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47856379348) as the `adaptive-ofdma-reference-results` artifact.
 
 The output reports **resource-level simulation results only**. It does not yet model FFT/IFFT samples, explicit pilot resource elements, pilot-based channel estimation, feedback latency, channel aging, Doppler, frequency hopping, time-varying interference, receiver blocking, or external co-channel systems. The next step is to move this same scheduler into a sampled complex-baseband OFDM chain and compare predicted CQI against pilot-derived CQI.
 
