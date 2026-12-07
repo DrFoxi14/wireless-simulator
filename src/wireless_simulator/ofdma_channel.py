@@ -185,7 +185,7 @@ class OFDMAChannelRealization:
                 "median_received_power_dbm_by_site": np.median(
                     self.received_power_dbm_by_site_user, axis=1
                 ).tolist(),
-                "selection_policy": "best_site_by_median_true_resource_block_snr_per_microphone",
+                "selection_policy": "best_site_by_median_estimated_resource_block_snr_per_microphone",
             },
             "receiver_noise_power_dbm_over_one_resource_block": self.noise_power_dbm,
             "fft_size": self.fft_size,
@@ -220,7 +220,7 @@ class OFDMAChannelRealization:
                 per_user_spread, [0.05, 0.50, 0.95]
             ).tolist(),
             "model_boundaries": [
-                "Receiver sites are placed on a deterministic grid. Each microphone is associated with the site having the highest median true resource-block SNR.",
+                "Receiver sites are placed on a deterministic grid. Each microphone is associated with the site having the highest median estimated resource-block SNR, including configured CQI estimation error.",
                 "This is best-site selection, not coherent maximal-ratio combining, soft-information combining, or packet-level multi-site decoding.",
                 "Path loss uses a log-distance model referenced to free-space Friis loss at one metre.",
                 "The tapped-delay-line profile is an assumed exponential power-delay profile, not a measured room impulse response.",
@@ -397,7 +397,7 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
         ),
     )
     estimated_snr_by_site = true_snr_by_site + cqi_error_by_site
-    selected_sites = np.argmax(np.median(true_snr_by_site, axis=2), axis=0)
+    selected_sites = np.argmax(np.median(estimated_snr_by_site, axis=2), axis=0)
     user_indices = np.arange(config.microphones)
 
     distances = distances_by_site[selected_sites, user_indices]
