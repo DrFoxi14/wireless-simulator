@@ -12,7 +12,7 @@ jobs:
   # Matrix validates packet FEC/CRC and sampled OFDM impairments across supported Python versions.
   unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +43,11 @@ jobs:
         run: |
           wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_6mhz.json --out results/ofdma-waveform-6mhz
           wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz.json --out results/ofdma-waveform-8mhz
+      - name: Run 1,000-microphone four-site sampled OFDM experiments
+        if: matrix.python-version == '3.12'
+        run: |
+          wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_6mhz_4site.json --out results/ofdma-waveform-6mhz-4site
+          wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz_4site.json --out results/ofdma-waveform-8mhz-4site
       - name: Run 1,000-microphone multi-frame pilot-feedback fairness experiments
         if: matrix.python-version == '3.12'
         run: |
@@ -58,6 +63,8 @@ jobs:
             results/adaptive-ofdma-8mhz/
             results/ofdma-waveform-6mhz/
             results/ofdma-waveform-8mhz/
+            results/ofdma-waveform-6mhz-4site/
+            results/ofdma-waveform-8mhz-4site/
             results/ofdma-loop-6mhz/
             results/ofdma-loop-8mhz/
           if-no-files-found: error

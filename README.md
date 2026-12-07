@@ -119,6 +119,8 @@ The waveform-level result is separate from the v0.1 chip-block result. It curren
 
 ## Browser lab / GitHub Pages
 
+The CI matrix validates the code on Python 3.10–3.13. On Python 3.12 it also runs the 1,000-microphone single-site 6/8 MHz waveform and multi-frame feedback studies, plus four-site 6/8 MHz waveform studies. JSON/CSV outputs are uploaded as the `wireless-audio-reference-experiments` artifact.
+
 The static site lives in the `site` directory and is deployed by `.github/workflows/pages.yml`.
 
 To activate Pages once:
