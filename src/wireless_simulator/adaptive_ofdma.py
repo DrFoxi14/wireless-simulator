@@ -71,6 +71,7 @@ class AdaptiveOFDMAScheduleResult:
     def summary(self) -> dict[str, Any]:
         return {
             "model": "cqi_aware_adaptive_ofdma_indoor_channel",
+            "scheduler_policy": "packet_completion_priority_by_median_cqi",
             "config": asdict(self.config),
             "packet_bits_per_microphone": self.packet_bits_per_microphone,
             "phy_resource_units": self.phy_resource_units,
@@ -101,7 +102,7 @@ class AdaptiveOFDMAScheduleResult:
                 "A resource unit succeeds when its true simulated SNR meets the selected MCS threshold; this hard threshold is not a BLER curve.",
                 "A static tapped-delay channel is held constant over one 5 ms frame.",
                 "No IFFT/FFT waveform, pilot estimator, feedback delay, channel aging, Doppler, HARQ, FEC decoder, or audio codec is modeled.",
-                "The scheduler uses a greedy deficit-times-throughput metric; it is not claimed to be globally optimal.",
+                "Within a single frame, the scheduler prioritizes packet completion by median estimated CQI; it is not a multi-frame proportional-fair scheduler.",
             ],
         }
 
@@ -200,57 +201,88 @@ def schedule_adaptive_ofdma_frame(
     success_grid = np.zeros((uplink_symbols, resource_blocks), dtype=bool)
 
     cells = _resource_cells(uplink_symbols, resource_blocks, usable_units)
+    available_cells = set(cells)
     mcs_distribution = {profile.name: 0 for profile in profiles}
     allocated_units = 0
     successful_units = 0
     failed_units = 0
 
-    for symbol_index, rb_index in cells:
-        active = (remaining_bits > 0) & (~failed_user_rb[:, rb_index]) & (
-            mcs_index[:, rb_index] >= 0
-        )
-        if not np.any(active):
+    # A packet is a deadline-bound audio unit. Allocate enough blocks to finish
+    # one packet before moving to the next portable; otherwise a large overloaded
+    # population would receive one partial block each and every packet would miss
+    # its 5 ms deadline. Higher median CQI is served first in this single-frame
+    # feasibility experiment. The seeded tie-breaker avoids a permanent ID bias.
+    tie_order = np.random.default_rng(config.seed + 1).permutation(config.microphones)
+    tie_rank = np.empty(config.microphones, dtype=np.int64)
+    tie_rank[tie_order] = np.arange(config.microphones, dtype=np.int64)
+    median_cqi = np.median(estimated_snr, axis=1)
+    user_priority = sorted(
+        range(config.microphones),
+        key=lambda user: (-float(median_cqi[user]), int(tie_rank[user])),
+    )
+
+    for user_index in user_priority:
+        if remaining_bits[user_index] <= 0:
             continue
-
-        progress_fraction = remaining_bits.astype(float) / packet_bits
-        scores = progress_fraction * bits_per_unit[:, rb_index].astype(float)
-        scores[~active] = -1.0
-        user_index = int(np.argmax(scores))
-        if scores[user_index] <= 0.0:
-            continue
-
-        profile = profiles[int(mcs_index[user_index, rb_index])]
-        resource_grid[symbol_index, rb_index] = user_index + 1
-        mcs_grid[symbol_index, rb_index] = profile.name
-        allocated_units += 1
-        allocated_per_user[user_index] += 1
-        mcs_distribution[profile.name] += 1
-
-        # The scheduler only knows estimated SNR. The actual simulated link is
-        # used afterwards to score whether this selected resource unit decodes.
-        decode_success = (
-            true_snr[user_index, rb_index] >= selected_threshold[user_index, rb_index]
-        )
-        success_grid[symbol_index, rb_index] = bool(decode_success)
-        if decode_success:
-            successful_units += 1
-            successful_per_user[user_index] += 1
-            payload_bits = min(
+        user_rb_order = sorted(
+            range(resource_blocks),
+            key=lambda rb_index: (
                 int(bits_per_unit[user_index, rb_index]),
-                int(remaining_bits[user_index]),
-            )
-            delivered_bits[user_index] += payload_bits
-            remaining_bits[user_index] = max(
-                0, packet_bits - delivered_bits[user_index]
-            )
-            if remaining_bits[user_index] == 0 and completion_symbol[user_index] < 0:
-                completion_symbol[user_index] = symbol_index + 1
-        else:
-            failed_units += 1
-            failed_per_user[user_index] += 1
-            # This channel is static over the frame. Reusing the same faded RB
-            # for the same portable would repeat the same threshold failure.
-            failed_user_rb[user_index, rb_index] = True
+                float(estimated_snr[user_index, rb_index]),
+            ),
+            reverse=True,
+        )
+
+        packet_complete = False
+        for symbol_index in range(uplink_symbols):
+            for rb_index in user_rb_order:
+                cell = (symbol_index, rb_index)
+                if cell not in available_cells:
+                    continue
+                if mcs_index[user_index, rb_index] < 0:
+                    continue
+                if failed_user_rb[user_index, rb_index]:
+                    continue
+
+                profile = profiles[int(mcs_index[user_index, rb_index])]
+                resource_grid[symbol_index, rb_index] = user_index + 1
+                mcs_grid[symbol_index, rb_index] = profile.name
+                available_cells.remove(cell)
+                allocated_units += 1
+                allocated_per_user[user_index] += 1
+                mcs_distribution[profile.name] += 1
+
+                # The scheduler uses estimated SNR; true SNR is only used to
+                # score decoding, exposing CQI over-estimation as a failed unit.
+                decode_success = (
+                    true_snr[user_index, rb_index]
+                    >= selected_threshold[user_index, rb_index]
+                )
+                success_grid[symbol_index, rb_index] = bool(decode_success)
+                if decode_success:
+                    successful_units += 1
+                    successful_per_user[user_index] += 1
+                    payload_bits = min(
+                        int(bits_per_unit[user_index, rb_index]),
+                        int(remaining_bits[user_index]),
+                    )
+                    delivered_bits[user_index] += payload_bits
+                    remaining_bits[user_index] = max(
+                        0, packet_bits - delivered_bits[user_index]
+                    )
+                    if remaining_bits[user_index] == 0:
+                        completion_symbol[user_index] = symbol_index + 1
+                        packet_complete = True
+                        break
+                else:
+                    failed_units += 1
+                    failed_per_user[user_index] += 1
+                    # The channel is static over this frame; trying the same
+                    # portable/RB pair again would reproduce the same failure.
+                    failed_user_rb[user_index, rb_index] = True
+
+            if packet_complete:
+                break
 
     completed = remaining_bits == 0
     completed_count = int(np.count_nonzero(completed))
