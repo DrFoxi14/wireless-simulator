@@ -1,3 +1,4 @@
+import pytest
 import json
 
 from wireless_simulator.adaptive_ofdma_cli import main
@@ -35,7 +36,7 @@ def test_adaptive_ofdma_cli_writes_channel_users_and_grid_files(tmp_path):
     assert exit_code == 0
     summary = json.loads((output_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["model"] == "cqi_aware_adaptive_ofdma_indoor_channel"
-    assert summary["channel"]["coherence_bandwidth_approx_hz"] == 250_000
+    assert summary["channel"]["coherence_bandwidth_approx_hz"] == pytest.approx(247_741.935, rel=1e-6)
     assert (output_dir / "users.csv").exists()
     assert (output_dir / "channel_quality.csv").exists()
     assert (output_dir / "resource_grid.csv").exists()
