@@ -17,6 +17,7 @@ def small_config(**overrides):
         "cyclic_prefix_us": 4.7,
         "edge_guard_fraction": 0.10,
         "subcarriers_per_resource_block": 12,
+        "pilot_spacing_subcarriers": 6,
         "tdd_switch_guard_us": 20.0,
         "carrier_frequency_hz": 600_000_000.0,
         "tx_power_dbm": 10.0,
@@ -46,9 +47,25 @@ def test_frequency_selective_channel_has_rb_quality_for_each_microphone():
         result.active_subcarriers,
     )
     assert result.resource_blocks > 1
-    assert result.coherence_bandwidth_approx_hz == pytest.approx(250_000.0)
     assert result.resource_block_bandwidth_hz == pytest.approx(180_000.0)
+    assert result.sample_rate_hz == pytest.approx(3_840_000.0)
+    assert result.channel_taps.shape == (8, 6)
+    assert result.summary()["tap_delays_us"][-1] == pytest.approx(15 / 3_840_000.0 * 1e6)
     assert result.summary()["cyclic_prefix_covers_configured_max_delay"] is True
+
+
+def test_frequency_response_matches_quantized_tap_coefficients():
+    result = build_ofdma_channel(small_config())
+    tap_delays_s = result.tap_delays_us * 1e-6
+    expected = np.sum(
+        result.channel_taps[:, :, None]
+        * np.exp(
+            -2j * np.pi * tap_delays_s[None, :, None]
+            * result.subcarrier_frequency_offsets_hz[None, None, :]
+        ),
+        axis=1,
+    )
+    np.testing.assert_allclose(result.channel_response, expected, atol=1e-12)
 
 
 def test_indoor_multipath_creates_frequency_selective_fading():
@@ -107,6 +124,7 @@ def test_zero_cqi_error_means_estimated_snr_equals_true_snr():
         {"delay_profile_decay_us": 0},
         {"hall_width_m": 0},
         {"cqi_estimation_error_db_rms": -1},
+        {"pilot_spacing_subcarriers": 1},
         {"unknown": 1},
     ],
 )
