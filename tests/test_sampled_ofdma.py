@@ -187,3 +187,31 @@ def test_qam_llr_rejects_non_finite_symbols():
             2,
             noise_variance=0.1,
         )
+
+
+
+def test_multi_site_waveforms_select_a_crc_valid_receiver_per_packet():
+    result = simulate_sampled_ofdma_frame(
+        small_config(receiver_site_count=2, seed=8642)
+    )
+    summary = result.summary()
+    selection = summary["receiver_site_selection"]
+
+    assert selection["configured_site_count"] == 2
+    assert len(selection["site_positions_m"]) == 2
+    assert len(selection["primary_site_by_microphone"]) == 12
+    assert len(selection["packet_selected_site_by_microphone"]) == 12
+    assert all(1 <= row["receiver_site_index"] <= 2 for row in result.per_user)
+    assert all(
+        1 <= row["primary_receiver_site_index"] <= 2
+        for row in result.per_user
+    )
+    assert all(row["receiver_site_count"] == 2 for row in result.per_user)
+    assert result.crc_packets_tested == result.schedule.scheduled_microphones
+    assert result.crc_packets_passed <= result.crc_packets_tested
+    assert selection["crc_passing_site_decodes"] >= result.crc_packets_passed
+    assert all(
+        row["receiver_site_index"] in (1, 2)
+        for row in result.resource_block_estimates
+    )
+    json.dumps(summary, allow_nan=False)
