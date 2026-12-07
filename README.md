@@ -19,7 +19,7 @@ The primary research question is how 100–1,000 active audio transmitters can s
 - **CQI-aware adaptive OFDMA:** selects a per-user/per-block MCS from estimated SNR, greedily allocates resource units, and counts failed allocations when true SNR does not meet the selected threshold.
 - **Browser preview:** editable indoor scenario, local real-valued BPSK chip-block simulation, spatial view, weakest-link table, BER distribution, and bitrate sanity check.
 
-The adaptive OFDMA layer includes a statistical frequency-selective channel and noisy per-resource-block CQI. The sampled OFDM command additionally implements IFFT/FFT, cyclic prefix, explicit pilot symbols, LS channel estimates, interpolation, equalization and uncoded QAM demodulation. The multi-frame controller feeds pilot-derived CQI into the next frame and tracks service age/fairness. These are research models, not a standards-compliant WMAS PHY, FEC decoder, or audio-codec simulation.
+The adaptive OFDMA layer includes a statistical frequency-selective channel and noisy per-resource-block CQI. The sampled OFDM command implements IFFT/FFT, cyclic prefix, explicit pilots, LS channel estimates, interpolation, equalization, QAM demodulation, a K=7 convolutional encoder, hard-decision Viterbi decoding and CRC-16 packet verification. The multi-frame controller feeds pilot-derived CQI into the next frame and tracks service age/fairness using CRC-verified packets. These are research models, not a standards-compliant WMAS PHY or audio-codec simulation. The project-defined FEC rate-matching and its limits are documented in [docs/packet-fec.md](docs/packet-fec.md).
 
 ## Install and test
 
