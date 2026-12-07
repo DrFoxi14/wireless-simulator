@@ -16,7 +16,7 @@ import numpy as np
 
 from .adaptive_ofdma import AdaptiveOFDMAScheduleResult, MCS_PROFILES, schedule_adaptive_ofdma_frame
 from .channel import thermal_noise_dbm
-from .ofdma_channel import OFDMALinkConfig
+from .ofdma_channel import OFDMALinkConfig, OFDMAChannelRealization
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,7 @@ class SampledOFDMResult:
     pilot_estimation_nmse: float
     per_user: list[dict[str, Any]]
     resource_block_estimates: list[dict[str, Any]]
+    pilot_cqi_snr_db_by_user_rb: np.ndarray
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -101,6 +102,13 @@ class SampledOFDMResult:
                 "pilot_estimation_nmse": self.pilot_estimation_nmse,
                 "pilot_resource_elements": self.pilot_resource_elements,
                 "data_resource_elements": self.data_resource_elements,
+                "pilot_cqi_snr_db_by_user_rb": [
+                    [
+                        float(value) if np.isfinite(value) else None
+                        for value in row
+                    ]
+                    for row in self.pilot_cqi_snr_db_by_user_rb
+                ],
             },
             "channel": self.schedule.channel.summary(),
             "model_boundaries": [
@@ -110,7 +118,7 @@ class SampledOFDMResult:
                 "The tapped-delay channel is static over the frame and uses sample-quantized delays.",
                 "The cyclic prefix is removed before FFT. If it is shorter than the channel delay, inter-symbol/inter-carrier distortion appears in the measured channel-estimation error, EVM and BER.",
                 "Known pilot symbols are inserted at the configured pilot subcarriers. The receiver obtains LS estimates Y/P and linearly interpolates between pilot locations.",
-                "The CQI scheduler uses a noisy statistical channel estimate; pilot-derived estimates are measured independently in the data receiver and are not yet fed back into a subsequent frame.",
+                "The scheduler can accept pilot-derived CQI from a previous frame. Only user/resource-block pairs that were actually measured receive new feedback; all others require stale-value handling by the multi-frame controller.",
                 "The selected FEC code rate is used in the scheduler's net payload budget, but a FEC encoder/decoder is not implemented. BER is uncoded and pre-FEC.",
                 "QAM data symbols are independently generated for each resource unit; there is no packet-level CRC, retransmission, HARQ, or audio codec.",
                 "OFDMA resource blocks are orthogonal under the assumed common timing and no-CFO condition. External co-channel interference, receiver blocking, antenna patterns, polarization and RF front-end nonlinearity are not modeled.",
@@ -194,10 +202,18 @@ def _interpolate_pilot_channel(
 
 def simulate_sampled_ofdma_frame(
     config: OFDMALinkConfig,
+    channel: OFDMAChannelRealization | None = None,
+    cqi_feedback_snr_db: np.ndarray | None = None,
+    service_age_frames: np.ndarray | None = None,
 ) -> SampledOFDMResult:
     """Generate, propagate and receive one synchronized multiuser OFDM uplink frame."""
     config.validate()
-    schedule = schedule_adaptive_ofdma_frame(config)
+    schedule = schedule_adaptive_ofdma_frame(
+        config,
+        channel=channel,
+        cqi_feedback_snr_db=cqi_feedback_snr_db,
+        service_age_frames=service_age_frames,
+    )
     channel = schedule.channel
     rng = np.random.default_rng(config.seed + 101)
 
@@ -336,6 +352,14 @@ def simulate_sampled_ofdma_frame(
     user_evm_errors = np.zeros(config.microphones, dtype=float)
     user_evm_references = np.zeros(config.microphones, dtype=float)
     block_rows: list[dict[str, Any]] = []
+    pilot_cqi_sum = np.zeros(
+        (config.microphones, channel.resource_blocks), dtype=float
+    )
+    pilot_cqi_count = np.zeros(
+        (config.microphones, channel.resource_blocks), dtype=np.int64
+    )
+    tx_power_for_cqi_mw = 10.0 ** (config.tx_power_dbm / 10.0)
+    noise_power_per_rb_mw = 10.0 ** (channel.noise_power_dbm / 10.0)
 
     for record in all_records:
         user = int(record["user_index"])
@@ -361,6 +385,15 @@ def simulate_sampled_ofdma_frame(
         h_true = path_gain_amplitude * channel.channel_response[user, global_indices]
         h_estimated_data = h_estimated[data_positions]
         h_true_data = h_true[data_positions]
+        estimated_rb_signal_power = (
+            tx_power_for_cqi_mw * float(np.mean(np.abs(h_estimated) ** 2))
+        )
+        pilot_cqi_db = 10.0 * np.log10(
+            max(estimated_rb_signal_power, 1e-30)
+            / max(noise_power_per_rb_mw, 1e-30)
+        )
+        pilot_cqi_sum[user, rb_index] += pilot_cqi_db
+        pilot_cqi_count[user, rb_index] += 1
 
         channel_error_energy += float(
             np.sum(np.abs(h_estimated_data - h_true_data) ** 2)
@@ -417,6 +450,7 @@ def simulate_sampled_ofdma_frame(
                 "true_cqi_snr_db": float(
                     channel.true_snr_by_resource_block_db[user, rb_index]
                 ),
+                "pilot_estimated_cqi_snr_db": float(pilot_cqi_db),
                 "pilot_channel_estimation_nmse": float(
                     np.sum(np.abs(pilot_ls - pilot_true) ** 2)
                     / max(np.sum(np.abs(pilot_true) ** 2), 1e-30)
@@ -456,6 +490,11 @@ def simulate_sampled_ofdma_frame(
 
     total_elements = pilot_resource_elements + data_resource_elements
     pilot_fraction = pilot_resource_elements / total_elements if total_elements else 0.0
+    pilot_cqi_matrix = np.full(
+        (config.microphones, channel.resource_blocks), np.nan, dtype=float
+    )
+    measured = pilot_cqi_count > 0
+    pilot_cqi_matrix[measured] = pilot_cqi_sum[measured] / pilot_cqi_count[measured]
     return SampledOFDMResult(
         config=config,
         schedule=schedule,
@@ -482,4 +521,5 @@ def simulate_sampled_ofdma_frame(
         pilot_estimation_nmse=pilot_error_energy / max(pilot_reference_energy, 1e-30),
         per_user=users,
         resource_block_estimates=block_rows,
+        pilot_cqi_snr_db_by_user_rb=pilot_cqi_matrix,
     )
