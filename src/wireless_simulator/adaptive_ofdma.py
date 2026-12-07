@@ -27,7 +27,7 @@ class MCSProfile:
     def bits_per_resource_unit(self, config: OFDMALinkConfig) -> int:
         return int(
             ceil(
-                config.subcarriers_per_resource_block
+                len(config.data_subcarrier_indices)
                 * self.modulation_bits_per_symbol
                 * self.code_rate
             )
@@ -96,12 +96,13 @@ class AdaptiveOFDMAScheduleResult:
             "mcs_grid": self.mcs_grid,
             "decode_success_grid": self.decode_success_grid,
             "model_boundaries": [
-                "CQI is an SNR estimate averaged over the 12 subcarriers in each resource block.",
+                "CQI is an SNR estimate averaged over one configured resource block.",
+                "Each portable receives at most one resource block per OFDM symbol and uses its configured transmitter power on that block.",
                 "One time-frequency resource unit is one resource block in one OFDM symbol.",
                 "The MCS threshold table is a tunable research assumption, not a standardized WMAS or LTE/5G table.",
                 "A resource unit succeeds when its true simulated SNR meets the selected MCS threshold; this hard threshold is not a BLER curve.",
                 "A static tapped-delay channel is held constant over one 5 ms frame.",
-                "No IFFT/FFT waveform, pilot estimator, feedback delay, channel aging, Doppler, HARQ, FEC decoder, or audio codec is modeled.",
+                "The scheduler includes explicit pilot-carrier overhead but does not implement a pilot-based feedback loop, FEC decoder, or audio codec.",
                 "Within a single frame, the scheduler prioritizes packet completion by median estimated CQI; it is not a multi-frame proportional-fair scheduler.",
             ],
         }
@@ -232,57 +233,60 @@ def schedule_adaptive_ofdma_frame(
             ),
             reverse=True,
         )
+        symbol_priority = sorted(
+            range(uplink_symbols),
+            key=lambda symbol_index: (
+                -sum(
+                    (symbol_index, rb_index) in available_cells
+                    for rb_index in range(resource_blocks)
+                ),
+                symbol_index,
+            ),
+        )
+        for symbol_index in symbol_priority:
+            candidates = [
+                rb_index
+                for rb_index in user_rb_order
+                if (symbol_index, rb_index) in available_cells
+                and mcs_index[user_index, rb_index] >= 0
+                and not failed_user_rb[user_index, rb_index]
+            ]
+            if not candidates:
+                continue
 
-        packet_complete = False
-        for symbol_index in range(uplink_symbols):
-            for rb_index in user_rb_order:
-                cell = (symbol_index, rb_index)
-                if cell not in available_cells:
-                    continue
-                if mcs_index[user_index, rb_index] < 0:
-                    continue
-                if failed_user_rb[user_index, rb_index]:
-                    continue
+            # One RB per portable per OFDM symbol bounds its scheduled power.
+            rb_index = candidates[0]
+            profile = profiles[int(mcs_index[user_index, rb_index])]
+            resource_grid[symbol_index, rb_index] = user_index + 1
+            mcs_grid[symbol_index, rb_index] = profile.name
+            available_cells.remove((symbol_index, rb_index))
+            allocated_units += 1
+            allocated_per_user[user_index] += 1
+            mcs_distribution[profile.name] += 1
 
-                profile = profiles[int(mcs_index[user_index, rb_index])]
-                resource_grid[symbol_index, rb_index] = user_index + 1
-                mcs_grid[symbol_index, rb_index] = profile.name
-                available_cells.remove(cell)
-                allocated_units += 1
-                allocated_per_user[user_index] += 1
-                mcs_distribution[profile.name] += 1
-
-                # The scheduler uses estimated SNR; true SNR is only used to
-                # score decoding, exposing CQI over-estimation as a failed unit.
-                decode_success = (
-                    true_snr[user_index, rb_index]
-                    >= selected_threshold[user_index, rb_index]
+            decode_success = (
+                true_snr[user_index, rb_index]
+                >= selected_threshold[user_index, rb_index]
+            )
+            success_grid[symbol_index, rb_index] = bool(decode_success)
+            if decode_success:
+                successful_units += 1
+                successful_per_user[user_index] += 1
+                payload_bits = min(
+                    int(bits_per_unit[user_index, rb_index]),
+                    int(remaining_bits[user_index]),
                 )
-                success_grid[symbol_index, rb_index] = bool(decode_success)
-                if decode_success:
-                    successful_units += 1
-                    successful_per_user[user_index] += 1
-                    payload_bits = min(
-                        int(bits_per_unit[user_index, rb_index]),
-                        int(remaining_bits[user_index]),
-                    )
-                    delivered_bits[user_index] += payload_bits
-                    remaining_bits[user_index] = max(
-                        0, packet_bits - delivered_bits[user_index]
-                    )
-                    if remaining_bits[user_index] == 0:
-                        completion_symbol[user_index] = symbol_index + 1
-                        packet_complete = True
-                        break
-                else:
-                    failed_units += 1
-                    failed_per_user[user_index] += 1
-                    # The channel is static over this frame; trying the same
-                    # portable/RB pair again would reproduce the same failure.
-                    failed_user_rb[user_index, rb_index] = True
-
-            if packet_complete:
-                break
+                delivered_bits[user_index] += payload_bits
+                remaining_bits[user_index] = max(
+                    0, packet_bits - delivered_bits[user_index]
+                )
+                if remaining_bits[user_index] == 0:
+                    completion_symbol[user_index] = symbol_index + 1
+                    break
+            else:
+                failed_units += 1
+                failed_per_user[user_index] += 1
+                failed_user_rb[user_index, rb_index] = True
 
     completed = remaining_bits == 0
     completed_count = int(np.count_nonzero(completed))
@@ -344,7 +348,7 @@ def schedule_adaptive_ofdma_frame(
         )
 
     ideal_fixed_bits_per_unit = (
-        config.subcarriers_per_resource_block
+        len(config.data_subcarrier_indices)
         * config.modulation_bits_per_symbol
         * config.fec_code_rate
     )
