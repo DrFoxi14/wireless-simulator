@@ -150,6 +150,11 @@ def test_multi_site_channel_builds_independent_links_and_selects_best_site():
         4, 8, result.resource_blocks
     )
     assert np.all((selected >= 0) & (selected < 4))
+    expected_best_sites = np.argmax(
+        np.median(result.true_snr_by_site_user_rb_db, axis=2),
+        axis=0,
+    )
+    np.testing.assert_array_equal(selected, expected_best_sites)
     np.testing.assert_allclose(
         result.channel_taps,
         result.channel_taps_by_site_user[selected, users],
