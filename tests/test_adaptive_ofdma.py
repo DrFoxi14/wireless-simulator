@@ -105,7 +105,7 @@ def test_low_receive_power_causes_no_usable_cqi_or_delivered_packets():
     )
     assert result.scheduled_microphones == 0
     assert result.allocated_resource_units == 0
-    assert result.failed_deadline_microphones == 12
+    assert result.missed_deadline_microphones == 12
 
 
 def test_more_users_than_resource_capacity_produces_explicit_deadline_misses():
