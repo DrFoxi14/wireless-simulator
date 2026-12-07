@@ -395,7 +395,7 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
         ),
     )
     estimated_snr_by_site = true_snr_by_site + cqi_error_by_site
-    selected_sites = np.argmax(np.median(true_snr_by_site, axis=2), axis=0)
+    selected_sites = previous.selected_receiver_site_by_user.copy()
     user_indices = np.arange(config.microphones)
 
     distances = distances_by_site[selected_sites, user_indices]
