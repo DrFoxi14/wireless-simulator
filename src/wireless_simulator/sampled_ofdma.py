@@ -37,6 +37,7 @@ class SampledOFDMResult:
     symbol_samples: int
     max_channel_delay_samples: int
     cyclic_prefix_margin_samples: int
+    residual_cfo_hz_by_user: np.ndarray
     received_noise_power_dbm_over_sample_rate: float
     data_bits_tested: int
     data_bit_errors: int
@@ -84,6 +85,7 @@ class SampledOFDMResult:
                     self.config.data_subcarrier_indices
                 ),
                 "pilot_overhead_fraction": self.pilot_overhead_fraction,
+                "residual_cfo_std_hz": self.config.residual_cfo_std_hz,
             },
             "scheduler": {
                 "policy": "packet_completion_priority_by_median_cqi_one_rb_per_user_per_symbol",
@@ -119,6 +121,9 @@ class SampledOFDMResult:
                 "crc_packet_success_rate": self.crc_packet_success_rate,
                 "crc_packet_error_rate": 1.0 - self.crc_packet_success_rate if self.crc_packets_tested else 0.0,
                 "packet_delivery_rate_all_microphones": self.packet_delivery_rate,
+                "residual_cfo_hz_by_microphone": [
+                    float(value) for value in self.residual_cfo_hz_by_user
+                ],
                 "data_symbols_tested": self.data_symbols_tested,
                 "data_symbol_errors": self.data_symbol_errors,
                 "evm_rms": self.evm_rms,
@@ -137,7 +142,8 @@ class SampledOFDMResult:
             "channel": self.schedule.channel.summary(),
             "model_boundaries": [
                 "The model generates and receives sampled complex-baseband OFDM symbols; it does not transmit RF.",
-                "All portables share a perfect frame clock and symbol timing. Carrier-frequency offset, phase noise, timing error, Doppler and sample-clock drift are not yet included.",
+                "Each portable receives an independent, reproducible residual carrier-frequency offset drawn from a zero-mean Gaussian distribution with configured standard deviation. The receiver does not estimate or correct this offset, so residual CFO creates common phase rotation and inter-carrier interference.",
+                "All portables still share a perfect frame clock and symbol timing. Phase noise, timing error, Doppler and sample-clock drift are not yet included.",
                 "Each portable is assigned at most one resource block per OFDM symbol and uses its configured total transmitter power on that block.",
                 "The tapped-delay channel is static over the frame and uses sample-quantized delays.",
                 "The cyclic prefix is removed before FFT. If it is shorter than the channel delay, inter-symbol/inter-carrier distortion appears in the measured channel-estimation error, EVM and BER.",
@@ -312,6 +318,12 @@ def simulate_sampled_ofdma_frame(
             }
         )
 
+    cfo_rng = np.random.default_rng(config.seed + 307 + frame_index * 104729)
+    cfo_hz_by_user = cfo_rng.normal(
+        0.0, config.residual_cfo_std_hz, size=config.microphones
+    )
+    sample_times_s = np.arange(frame_samples, dtype=float) / sample_rate
+
     tx_power_mw = 10.0 ** (config.tx_power_dbm / 10.0)
     # One RB is active per portable per symbol, so its configured power is
     # distributed over that RB's 12 tones, including pilot and data tones.
@@ -390,6 +402,10 @@ def simulate_sampled_ofdma_frame(
         if not user_records:
             continue
         all_records.extend(user_records)
+
+        cfo_hz = float(cfo_hz_by_user[user_index])
+        if cfo_hz != 0.0:
+            tx_wave *= np.exp(2j * np.pi * cfo_hz * sample_times_s)
 
         path_gain_db = channel.received_power_dbm[user_index] - config.tx_power_dbm
         path_gain_amplitude = 10.0 ** (path_gain_db / 20.0)
@@ -595,6 +611,7 @@ def simulate_sampled_ofdma_frame(
         users.append(
             {
                 "microphone_id": user_index + 1,
+                "residual_cfo_hz": float(cfo_hz_by_user[user_index]),
                 "packet_complete": packet_delivered,
                 "scheduler_packet_complete": scheduler_complete,
                 "packet_crc_tested": scheduler_complete,
@@ -644,6 +661,7 @@ def simulate_sampled_ofdma_frame(
         symbol_samples=symbol_samples,
         max_channel_delay_samples=max_delay_samples,
         cyclic_prefix_margin_samples=cp_margin,
+        residual_cfo_hz_by_user=cfo_hz_by_user,
         received_noise_power_dbm_over_sample_rate=float(noise_power_dbm),
         data_bits_tested=data_bits_tested,
         data_bit_errors=data_bit_errors,
