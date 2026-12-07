@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wireless-simulator"
 version = "0.1.0"
-description = "Research simulator for shared-channel multiuser wireless audio links and distributed reception"
+description = "Research simulator for dense shared-band wireless audio systems"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -20,6 +20,7 @@ science = ["scipy>=1.11", "matplotlib>=3.8"]
 [project.scripts]
 wireless-sim = "wireless_simulator.cli:main"
 wireless-waveform-sim = "wireless_simulator.waveform_cli:main"
+wireless-capacity = "wireless_simulator.capacity_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

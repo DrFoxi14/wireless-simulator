@@ -1,22 +1,39 @@
 # Wireless Simulator
 
-Research simulator for a shared-channel multiuser wireless-audio uplink, with distributed receiver sites and centralized multiuser detection.
+Research simulator for dense shared-band wireless audio, with a staged path from code-domain experiments to WMAS-style scheduled broadband access.
 
 **Interactive browser lab:** https://drfoxi14.github.io/wireless-simulator/
 
-The goal is to investigate how a shared-spectrum architecture behaves with many simultaneous transmitters, power imbalance, indoor propagation, multipath, imperfect channel knowledge and distributed reception. The repository deliberately separates reproducible model results from physical hardware claims.
+The primary research question is how 100–1,000 active audio transmitters can share a constrained PMSE tuning allocation. The project compares shared-carrier access methods, receiver diversity, audio bit budgets, near-far behavior, multipath, synchronization, and distributed reception.
 
-> **Research warning:** this is not a standards-compliant Wi-Fi/WMAS simulator, not a regulatory-compliance tool, and not proof that 100 live microphones fit in one legal RF channel. Read docs/model.md before interpreting results.
+> **Research warning:** this is not a standards-compliant Wi-Fi/WMAS simulator, not a regulatory-compliance tool, and not proof that 100–1,000 live microphones fit in one legal RF channel. Read the model boundaries before interpreting results.
 
 ## What is in the repository
 
-- Python v0.1 Monte Carlo model: DSSS-style shared channel, random bipolar or Walsh-Hadamard signatures, BPSK/QPSK, indoor log-distance path loss, log-normal shadowing, Rayleigh/Rician multipath, cyclic chip offsets and receiver diversity.
-- Multiuser detection: matched filter, decorrelator and linear MMSE.
-- Experiments: near-far sweeps, user-loading sweeps, receiver-count sweeps and detector comparisons.
-- Measurements: per-user uncoded BER, post-detection SINR, received power, condition number, user geometry and nominal bitrate budget.
-- Python v0.2 complex-baseband waveform burst model: RRC pulse shaping, fractional sample timing, complex multipath, per-link carrier-frequency offset, imperfect channel templates, complex AWGN and joint MMSE detection.
-- Browser preview: editable indoor scenario, local real-valued BPSK chip-block simulation, spatial view, weakest-link table, BER distribution and bitrate sanity check.
-- Outputs: JSON summaries, CSV user data and optional diagnostic plots.
+- Python v0.1 Monte Carlo model: DSSS-style shared channel, random bipolar or Walsh-Hadamard signatures, BPSK/QPSK, indoor path loss, log-normal shadowing, Rayleigh/Rician multipath, asynchronous chip offsets, and receiver diversity.
+- Multiuser detection: matched filter, decorrelator, and linear MMSE.
+- Python v0.2 complex-baseband burst model: RRC pulse shaping, fractional timing, complex multipath, per-link carrier-frequency offset, imperfect channel templates, complex AWGN, and joint MMSE detection.
+- **Analytical dense-capacity planner:** compares WMAS TDMA/TDD, OFDMA, DSSS/CDMA, and narrowband FDMA using the same encoded-audio demand, packet overhead, FEC, PHY overhead, uplink share, guard time, and capacity reserve.
+- Browser preview: editable indoor scenario, local real-valued BPSK chip-block simulation, spatial view, weakest-link table, BER distribution, and bitrate sanity check.
+- Outputs: JSON summaries, CSV user data, and optional diagnostic plots.
+
+## Capacity planning for 100–1,000 microphones
+
+The first candidate is a WMAS-like shared wideband carrier managed by a base station. Microphones do not all transmit full-band continuously: the scheduler assigns periodic time/frequency resources. The current analytical planner is a transparent first filter, not an OFDM/TDMA waveform simulation.
+
+Run the 1,000-microphone, 6 MHz reference case:
+
+```bash
+wireless-capacity --config configs/wmas_1000_6mhz.json --out results/wmas_1000_6mhz/summary.json
+```
+
+It reports the per-carrier capacity and nominal number of carriers required for:
+- WMAS-style TDMA/TDD;
+- OFDMA;
+- DSSS/CDMA under a simplified equal-power interference bound;
+- narrowband FDMA.
+
+The scenario is deliberately explicit about bitrate, packet headers, MCS, FEC, PHY overhead, uplink time, guard intervals, and reserved capacity. Change those assumptions and rerun. See [docs/capacity-planning.md](docs/capacity-planning.md) for the architecture and equations.
 
 ## Browser lab / GitHub Pages
 
@@ -43,13 +60,6 @@ pytest
 wireless-sim simulate --config configs/hall_100.json --out results/hall_100 --plot
 ~~~
 
-Without installing the console script:
-
-~~~bash
-PYTHONPATH=src python -m wireless_simulator simulate \
-  --config configs/hall_100.json --out results/hall_100 --plot
-~~~
-
 ## Complex-baseband waveform experiment
 
 Run the v0.2 sampled complex-baseband model:
@@ -58,11 +68,11 @@ Run the v0.2 sampled complex-baseband model:
 wireless-waveform-sim --config configs/waveform_hall.json --out results/waveform_hall
 ~~~
 
-This mode generates pulse-shaped BPSK chip bursts and applies per-user/per-receiver propagation, fractional sample timing, multipath, carrier-frequency offset, channel-estimation mismatch and complex AWGN. It then builds the joint waveform channel matrix and uses an MMSE detector.
+This mode generates pulse-shaped BPSK chip bursts and applies per-user/per-receiver propagation, fractional sample timing, multipath, carrier-frequency offset, channel-estimation mismatch, and complex AWGN. It then builds the joint waveform channel matrix and uses an MMSE detector.
 
-The waveform-level result is separate from the v0.1 chip-block result. It currently uses isolated bursts with pulse/channel-tail guard time, so **cross-burst inter-symbol interference is not included**. It does not yet include pilot acquisition loops, a FEC decoder, an audio codec, PA/ADC effects, packet timing or regulatory masks. See docs/waveform-layer.md for exact assumptions.
+The waveform-level result is separate from the v0.1 chip-block result. It currently uses isolated bursts with a guard interval long enough for the finite pulse and configured multipath tail, so **cross-burst inter-symbol interference is not included**. It does not yet include pilot acquisition loops, a FEC decoder, an audio codec, PA/ADC effects, packet timing, or regulatory masks. See [docs/waveform-layer.md](docs/waveform-layer.md) for exact assumptions.
 
-## Useful v0.1 experiments
+## Existing v0.1 experiments
 
 ~~~bash
 wireless-sim sweep-near-far --config configs/hall_100.json --spans-db 0,10,20,30,40 --seeds 5
@@ -73,10 +83,10 @@ wireless-sim sweep-users --config configs/hall_100.json --user-counts 8,16,32,64
 
 ## Reference scenario and limitations
 
-configs/hall_100.json is a 100-user, 4-receiver, 20 MHz, 127-chip, QPSK experiment. It includes a 24 dB transmit-power offset range, indoor path loss, shadowing, three-path fading, random user chip offsets, residual receiver phase-calibration error and channel-estimation error.
+configs/hall_100.json is a 100-user, 4-receiver, 20 MHz, 127-chip, QPSK experiment. It includes a 24 dB transmit-power offset range, indoor path loss, shadowing, three-path fading, random user chip offsets, residual receiver phase-calibration error, and channel-estimation error.
 
-The nominal bitrate estimate is calculated separately from BER. In v0.1, the reported BER is uncoded/pre-FEC: the FEC code-rate parameter reduces the nominal payload-rate estimate but no FEC encoder or decoder is implemented. No audio codec is implemented. Raw mono PCM at 48 kHz requires 768 kbit/s at 16 bit/sample or 1.152 Mbit/s at 24 bit/sample.
+The nominal bitrate estimate is calculated separately from BER. In v0.1, the reported BER is uncoded/pre-FEC; the FEC code-rate parameter reduces the nominal payload-rate estimate but no FEC encoder or decoder is implemented. No audio codec is implemented. Raw mono PCM at 48 kHz requires 768 kbit/s at 16 bit/sample or 1.152 Mbit/s at 24 bit/sample.
 
-The reference results in docs/reference-run-v0.1.md are model outputs, **not measured radio hardware results**. The waveform-level model in v0.2 is a higher-fidelity signal model, but still does not establish real-world RF reliability, legality or interoperability.
+The reference results in docs/reference-run-v0.1.md are model outputs, **not measured radio hardware results**. The waveform-level model in v0.2 is a higher-fidelity signal model, but still does not establish real-world RF reliability, legality, or interoperability.
 
-See docs/model.md, docs/waveform-layer.md and docs/roadmap.md.
+See docs/model.md, docs/waveform-layer.md, docs/capacity-planning.md, and docs/roadmap.md.

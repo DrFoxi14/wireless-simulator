@@ -1,0 +1,130 @@
+# Dense wireless-audio capacity planning
+
+## The question we are actually solving
+
+The target is 100–1,000 active audio transmitters sharing a constrained PMSE allocation. This is not the same as requiring every transmitter to use a distinct RF carrier. A multichannel system can put many independent audio links inside one wide RF carrier, provided a base station coordinates access to the shared time-frequency resources.
+
+The first candidate architecture is **WMAS-style scheduled broadband access**:
+
+- one wideband RF carrier (for example, 6 or 8 MHz where a suitable channel is available);
+- one coordinating base station;
+- each portable is authenticated and assigned periodic uplink resources;
+- TDMA/TDD is the reference scheduling method; OFDMA/FDMA resource mapping is a comparison candidate;
+- receiver/antenna heads provide coverage and diversity, while the base station performs demodulation, scheduling, and audio output;
+- audio leaves the RF system through a wired digital transport such as an appropriate AES67/Dante-style or proprietary low-latency interface.
+
+This is a **single-carrier shared-band architecture**, not 1,000 independent narrowband transmitters and not 1,000 simultaneous full-band waveforms.
+
+## Why the existing CDMA experiment is not the final answer
+
+The v0.1/v0.2 path models DSSS/CDMA-style code-domain sharing. A code is a user signature, not an unlimited private channel. All signals still add in the receiver. Capacity is constrained by processing gain, code cross-correlation, near-far imbalance, multipath, timing/CFO error, channel estimation, and receiver noise.
+
+More receiver sites can improve coverage, diversity, and the number of spatial observations available to a joint detector. They do **not** create more RF bandwidth or multiply the aggregate bit budget by the number of sites. Spatial multiplexing/reuse is possible only when the antenna geometry, channel matrix, synchronization, and interference isolation support genuinely separable spatial streams.
+
+For this reason the planner compares:
+1. **WMAS TDMA/TDD** — scheduled bursts over a shared wideband carrier, with per-packet guard-time cost;
+2. **OFDMA** — users receive orthogonal subsets of subcarriers and OFDM symbols;
+3. **DSSS/CDMA** — overlapping code-domain access, bounded by an equal-power interference approximation;
+4. **narrowband FDMA** — one narrow channel per microphone, all contained in the same wider tuning range.
+
+## Capacity model
+
+For each microphone:
+
+`R_{mic} = (R_{audio} + 8H/T_p)(1 + alpha)`
+
+where:
+- `R_audio` is the encoded audio bitrate;
+- `H` is the packet-header size in bytes;
+- `T_p` is the packet interval in seconds;
+- `alpha` is additional transport overhead.
+
+The shared-carrier payload budget is:
+
+`C = B · b · r_{FEC} · (1 - eta_{PHY}) · (1 - m) · d_{UL}`
+
+where:
+- `B` is the occupied RF channel bandwidth;
+- `b` is modulation bits per complex symbol per hertz (the configured MCS abstraction);
+- `r_FEC` is the FEC code rate;
+- `eta_PHY` is the fraction spent on pilots, framing, cyclic prefix, and other PHY overhead;
+- `m` is reserved engineering capacity;
+- `d_UL` is the fraction of time reserved for uplink.
+
+OFDMA's initial capacity bound is `floor(C / R_mic)`.
+
+For TDMA/TDD, every microphone's packet also consumes a guard interval `g`. With one packet every `T_p`, the idealized single-carrier bound is:
+
+`N · R_mic <= C · (1 - N g/T_p)`
+
+which makes synchronization and guard-time efficiency visible. This is a resource-budget model; it does not yet simulate OFDM symbols, pilots, channel estimation, retransmission, or packet-error behavior.
+
+The CDMA interference bound is deliberately simple and optimistic:
+
+`N <= 1 + (B / R_mic) / 10^(EbN0_target_dB/10)`
+
+It assumes equal received powers and an interference-limited single cell. It is not a replacement for the sampled waveform detector. The FDMA bound is limited by both the configured channel spacing and the total rate budget.
+
+## Reproducible 1,000-microphone reference case
+
+Run:
+
+```bash
+wireless-capacity --config configs/wmas_1000_6mhz.json --out results/wmas_1000_6mhz/summary.json
+```
+
+The supplied configuration is an **illustrative planning point**, not a claim about a commercial codec or a selected radio MCS:
+
+- 1,000 microphone links;
+- one 6 MHz RF carrier;
+- 96 kbit/s encoded audio per microphone;
+- 16-byte packet header every 5 ms;
+- 5% additional transport overhead;
+- 16-QAM abstraction (4 bits/symbol), FEC rate 3/4;
+- 20% PHY overhead, 80% uplink time, and 20% capacity reserve;
+- 1 microsecond TDMA guard per packet;
+- 125 kHz narrowband spacing for the FDMA comparison;
+- 7 dB target Eb/N0 in the simplified CDMA bound.
+
+Under those assumptions, each microphone requires 127.68 kbit/s at the shared-carrier interface, or 127.68 Mbit/s for 1,000. The modeled net shared-carrier payload budget is 9.216 Mbit/s. That immediately rules out 1,000 such links on one 6 MHz carrier under this MCS/overhead profile. The planner calculates per-access-family limits and the number of nominal carriers required.
+
+Changing the codec bitrate, packet interval/header, modulation, coding, PHY overhead, uplink share, and reserve changes the result. A lower bitrate is not automatically acceptable: audio quality, transient response, latency, and codec artifacts must be measured independently.
+
+## What a credible path to 1,000 looks like
+
+There are two distinct targets:
+
+**A. Hundreds of links in one carrier.** Develop a WMAS-like scheduler and PHY: periodic low-latency uplink grants, deterministic frame timing, fast power control, robust MCS selection, channel-aware scheduling, short FEC/interleaving, and central receiver diversity. Validate it progressively at 32, 64, 128, and 256 devices.
+
+**B. 1,000 links in one PMSE tuning range.** Treat this as a coordinated multi-carrier and/or spatial-reuse system. Several wideband carriers can operate within the same wider PMSE allocation, with frequency planning, synchronized base stations, and isolation between cells/zones. In one venue, spatial reuse must be demonstrated by measured co-channel interference, not assumed from the number of receiver antennas. Centralize audio over wired fronthaul so RF channel count does not become mixer-I/O complexity.
+
+If the non-negotiable requirement is **1,000 simultaneous, high-quality, low-latency audio streams on one 6–8 MHz RF carrier**, the project must prove the required net spectral efficiency and link margin first. The current planning case says that requirement is not met. It is better to expose that limit than to make a simulator report an impressive but physically unsupported user count.
+
+## Implementation boundary
+
+The planner is analytical. It does not claim:
+- compliance with ETSI EN 300 422 or any national radio interface;
+- availability of any specific frequency at a venue;
+- an achieved BER, packet-error rate, or audio-quality score;
+- a measured range or fade margin;
+- hardware support for the selected MCS;
+- that more receiver sites create proportional capacity.
+
+Next implementation stages:
+1. waveform-level TDMA frame and burst scheduler with actual sample-level guard intervals;
+2. OFDM numerology, subcarrier allocation, pilot and cyclic-prefix modelling;
+3. asynchronous device timing, timing advance, CFO and sample-clock tracking;
+4. link adaptation and per-user power control under near-far conditions;
+5. packet loss, FEC, audio codec and end-to-end latency;
+6. multiple coordinated base stations/carriers and spatial reuse;
+7. SDR capture/replay and measured venue data.
+
+## Technical references
+
+- CEPT ECC Report 372 (2025), especially its WMAS discussion: https://docdb.cept.org/download/4912
+- ETSI TR 103 450 V1.2.1 (2023), WMAS technical characteristics and multiple-access options: https://www.etsi.org/deliver/etsi_tr/103400_103499/103450/01.02.01_60/tr_103450v010201p.pdf
+- ETSI EN 300 422-1 V2.2.1 (2021), Audio PMSE equipment up to 3 GHz: https://www.etsi.org/deliver/etsi_en/300400_300499/30042201/02.02.01_60/en_30042201v020201p.pdf
+- ANCOM RO-IR MICRO, Edition 5/2025: https://www.ancom.ro/en/uploads/links_files/RO_IR_MICRO_Radio_microphones_en_2025.pdf
+- Sennheiser Spectera system overview: https://www.sennheiser.com/en-us/product-families/spectera
+
+The references describe the regulatory/technical context and commercially available WMAS direction. They do not validate this project's model.
