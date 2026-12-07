@@ -158,11 +158,19 @@ class SampledOFDMResult:
                     ],
                     minlength=self.config.receiver_site_count,
                 ).tolist(),
-                "scheduled_packet_selection_count_by_site": np.bincount(
+                "scheduler_complete_packet_diagnostic_site_count": np.bincount(
                     [
                         int(user["receiver_site_index"]) - 1
                         for user in self.per_user
                         if user["scheduler_packet_complete"]
+                    ],
+                    minlength=self.config.receiver_site_count,
+                ).tolist(),
+                "crc_verified_packet_count_by_site": np.bincount(
+                    [
+                        int(user["receiver_site_index"]) - 1
+                        for user in self.per_user
+                        if user["packet_delivered"]
                     ],
                     minlength=self.config.receiver_site_count,
                 ).tolist(),
