@@ -73,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
                 "model": summary["model"],
                 "frame_count": result.frame_count,
                 "total_completed_packets": result.total_completed_packets,
+                "total_crc_verified_packets": result.total_completed_packets,
+                "total_scheduler_completed_packets": result.total_scheduler_completed_packets,
                 "unique_users_served": result.unique_users_served,
                 "jain_fairness_index": result.jain_fairness_index,
                 "maximum_final_service_age_frames": result.maximum_final_service_age_frames,
