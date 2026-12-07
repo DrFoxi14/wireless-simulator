@@ -229,6 +229,8 @@ def qam_demodulate_llr(
 ) -> np.ndarray:
     """Return max-log LLRs with positive values favoring bit zero."""
     values = np.asarray(symbols, dtype=np.complex128).reshape(-1)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("QAM symbols must contain finite values")
     if modulation_bits_per_symbol not in {2, 4, 6, 8}:
         raise ValueError("square QAM supports 2, 4, 6, or 8 bits per symbol")
     variance = np.asarray(noise_variance, dtype=np.float64)
