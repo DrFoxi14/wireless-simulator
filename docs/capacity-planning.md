@@ -90,6 +90,22 @@ Under those assumptions, each microphone requires 127.68 kbit/s at the shared-ca
 
 Changing the codec bitrate, packet interval/header, modulation, coding, PHY overhead, uplink share, and reserve changes the result. A lower bitrate is not automatically acceptable: audio quality, transient response, latency, and codec artifacts must be measured independently.
 
+### Planner output for the supplied 6 MHz reference
+
+The current deterministic model returns the following integer limits:
+
+| Access family | Links per 6 MHz carrier | Nominal 6 MHz carriers for 1,000 links |
+|---|---:|---:|
+| WMAS-style TDMA/TDD | 71 | 15 |
+| OFDMA resource allocation | 72 | 14 |
+| DSSS/CDMA equal-power bound | 10 | 100 |
+| Narrowband FDMA at 125 kHz spacing | 48 | 21 |
+
+These are **model outputs**, not measured product specifications. The 125 kHz FDMA spacing is a comparison assumption. The CDMA result is an intentionally simplified interference bound. TDMA/TDD includes a 1 µs guard interval per 5 ms audio packet. All results share the same 127.68 kbit/s per-microphone demand and 9.216 Mbit/s net payload budget per 6 MHz carrier.
+
+The first useful design conclusion is that a scheduled broadband carrier is substantially more promising than assigning one small narrowband channel to each microphone or relying on spreading codes alone. It still does not fit 1,000 of these audio links into a single 6 MHz carrier. The nominal carrier count means multiple adjacent or coordinated carriers inside the same broader PMSE tuning allocation, where the band plan and local coordination permit them.
+
+
 ## What a credible path to 1,000 looks like
 
 There are two distinct targets:
