@@ -25,6 +25,7 @@ def test_sampled_ofdma_cli_exports_summary_and_csv_files(tmp_path):
                 "max_delay_us": 4,
                 "multipath_taps": 6,
                 "cqi_estimation_error_db_rms": 0,
+                "receiver_site_count": 2,
             }
         ),
         encoding="utf-8",
@@ -38,6 +39,7 @@ def test_sampled_ofdma_cli_exports_summary_and_csv_files(tmp_path):
         "sampled_complex_baseband_ofdma_with_distributed_receiver_selection"
     )
     assert summary["waveform"]["cyclic_prefix_covers_channel"] is True
+    assert summary["receiver_site_selection"]["configured_site_count"] == 2
     assert (output_dir / "users.csv").exists()
     assert (output_dir / "resource_block_estimates.csv").exists()
     assert (output_dir / "resource_grid.csv").exists()
@@ -48,6 +50,7 @@ def test_sampled_ofdma_cli_exports_summary_and_csv_files(tmp_path):
     assert "primary_receiver_site_index" in user_rows[0]
     assert "crc_sites_passed" in user_rows[0]
     assert len(user_rows) == 6
+    assert all(row["receiver_site_count"] == "2" for row in user_rows)
 
     with (output_dir / "resource_block_estimates.csv").open(
         newline="", encoding="utf-8"
@@ -55,3 +58,4 @@ def test_sampled_ofdma_cli_exports_summary_and_csv_files(tmp_path):
         block_rows = list(csv.DictReader(handle))
     assert "receiver_site_index" in block_rows[0]
     assert "selected_for_packet" in block_rows[0]
+    assert {row["receiver_site_index"] for row in block_rows} == {"1", "2"}
