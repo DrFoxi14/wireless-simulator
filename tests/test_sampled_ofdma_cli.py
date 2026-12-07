@@ -1,3 +1,4 @@
+import csv
 import json
 
 from wireless_simulator.sampled_ofdma_cli import main
@@ -34,9 +35,23 @@ def test_sampled_ofdma_cli_exports_summary_and_csv_files(tmp_path):
     assert exit_code == 0
     summary = json.loads((output_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["model"] == (
-        "sampled_complex_baseband_ofdma_with_pilot_channel_estimation"
+        "sampled_complex_baseband_ofdma_with_distributed_receiver_selection"
     )
     assert summary["waveform"]["cyclic_prefix_covers_channel"] is True
     assert (output_dir / "users.csv").exists()
     assert (output_dir / "resource_block_estimates.csv").exists()
     assert (output_dir / "resource_grid.csv").exists()
+
+    with (output_dir / "users.csv").open(newline="", encoding="utf-8") as handle:
+        user_rows = list(csv.DictReader(handle))
+    assert "receiver_site_index" in user_rows[0]
+    assert "primary_receiver_site_index" in user_rows[0]
+    assert "crc_sites_passed" in user_rows[0]
+    assert len(user_rows) == 6
+
+    with (output_dir / "resource_block_estimates.csv").open(
+        newline="", encoding="utf-8"
+    ) as handle:
+        block_rows = list(csv.DictReader(handle))
+    assert "receiver_site_index" in block_rows[0]
+    assert "selected_for_packet" in block_rows[0]
