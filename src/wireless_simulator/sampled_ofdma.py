@@ -62,7 +62,7 @@ class SampledOFDMResult:
 
     def summary(self) -> dict[str, Any]:
         return {
-            "model": "sampled_complex_baseband_ofdma_with_pilot_channel_estimation",
+            "model": "sampled_complex_baseband_ofdma_with_distributed_receiver_selection",
             "config": asdict(self.config),
             "waveform": {
                 "fft_size": self.fft_size,
@@ -139,9 +139,48 @@ class SampledOFDMResult:
                     for row in self.pilot_cqi_snr_db_by_user_rb
                 ],
             },
+            "receiver_site_selection": {
+                "configured_site_count": self.config.receiver_site_count,
+                "site_positions_m": (
+                    self.schedule.channel.receiver_site_positions_m.tolist()
+                ),
+                "primary_site_by_microphone": [
+                    int(user["primary_receiver_site_index"])
+                    for user in self.per_user
+                ],
+                "packet_selected_site_by_microphone": [
+                    int(user["receiver_site_index"]) for user in self.per_user
+                ],
+                "primary_association_microphones_by_site": np.bincount(
+                    [
+                        int(user["primary_receiver_site_index"]) - 1
+                        for user in self.per_user
+                    ],
+                    minlength=self.config.receiver_site_count,
+                ).tolist(),
+                "scheduled_packet_selection_count_by_site": np.bincount(
+                    [
+                        int(user["receiver_site_index"]) - 1
+                        for user in self.per_user
+                        if user["scheduler_packet_complete"]
+                    ],
+                    minlength=self.config.receiver_site_count,
+                ).tolist(),
+                "crc_passing_site_decodes": int(
+                    sum(int(user["crc_sites_passed"]) for user in self.per_user)
+                ),
+                "selection_policy": (
+                    "decode each complete packet independently at every site; "
+                    "prefer CRC-passing sites, then lower decoded bit errors, "
+                    "then higher median pilot CQI"
+                ),
+                "combining": "packet-level CRC selection diversity; no coherent MRC or LLR combining",
+            },
             "channel": self.schedule.channel.summary(),
             "model_boundaries": [
                 "The model generates and receives sampled complex-baseband OFDM symbols; it does not transmit RF.",
+                "Each configured receive site has an independent channel, waveform receiver and noise realization. Complete packets are decoded independently at every site and selected using CRC; signals or LLRs are not coherently combined.",
+                "The scheduler uses a stable primary site per microphone for CQI feedback; per-packet CRC selection may choose another site for the current packet. Fronthaul latency and inter-site clock synchronization are not modeled.",
                 "Each portable receives an independent, reproducible residual carrier-frequency offset drawn from a zero-mean Gaussian distribution with configured standard deviation. The receiver does not estimate or correct this offset, so residual CFO creates common phase rotation and inter-carrier interference.",
                 "All portables still share a perfect frame clock and symbol timing. Phase noise, timing error, Doppler and sample-clock drift are not yet included.",
                 "Each portable is assigned at most one resource block per OFDM symbol and uses its configured total transmitter power on that block.",
