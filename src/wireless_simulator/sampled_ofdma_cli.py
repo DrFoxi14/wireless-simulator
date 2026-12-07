@@ -43,6 +43,10 @@ def main(argv: list[str] | None = None) -> int:
         fieldnames = [
             "microphone_id",
             "residual_cfo_hz",
+            "receiver_site_index",
+            "primary_receiver_site_index",
+            "receiver_site_count",
+            "crc_sites_passed",
             "packet_complete",
             "scheduler_packet_complete",
             "packet_crc_tested",
@@ -72,6 +76,8 @@ def main(argv: list[str] | None = None) -> int:
     with blocks_path.open("w", newline="", encoding="utf-8") as handle:
         fieldnames = [
             "microphone_id",
+            "receiver_site_index",
+            "selected_for_packet",
             "ofdm_symbol",
             "resource_block",
             "mcs",
@@ -118,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
         "evm_rms": result.evm_rms,
         "cyclic_prefix_margin_samples": result.cyclic_prefix_margin_samples,
         "residual_cfo_std_hz": config.residual_cfo_std_hz,
+        "receiver_site_count": config.receiver_site_count,
+        "crc_sites_passed": summary["receiver_site_selection"]["crc_passing_site_decodes"],
         "mcs_distribution": result.schedule.mcs_distribution,
     }
     print(json.dumps(console_summary, indent=2, allow_nan=False))
