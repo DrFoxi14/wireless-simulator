@@ -61,3 +61,16 @@ def test_tdma_schedule_is_deterministic_and_slots_do_not_overlap():
     assert first.schedule == second.schedule
     for previous, following in zip(first.schedule, first.schedule[1:]):
         assert previous["slot_end_ms"] <= following["slot_start_ms"] + 1e-12
+
+
+def test_european_8mhz_carrier_schedules_ninety_three_microphones():
+    result = schedule_tdma_frame(
+        reference_config(channel_bandwidth_hz=8_000_000.0)
+    )
+
+    assert result.packet_bits_per_microphone == 639
+    assert result.phy_payload_rate_bps == pytest.approx(15_360_000.0)
+    assert result.max_microphones_per_carrier == 93
+    assert result.scheduled_microphones == 93
+    assert result.missed_deadline_microphones == 907
+    assert result.last_packet_completion_latency_ms == pytest.approx(3.9619453125)
