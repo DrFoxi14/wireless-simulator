@@ -152,10 +152,10 @@ For Romania, the ANCOM RO-IR MICRO Edition 5/2025 document lists 470–574 MHz a
 
 ## Implementation boundary
 
-The planner is analytical. It does not claim:
+The planner and sampled waveform do not claim:
 - compliance with ETSI EN 300 422 or any national radio interface;
 - availability of any specific frequency at a venue;
-- an achieved BER, packet-error rate, or audio-quality score;
+- field-validated BER, packet-error rate, or audio-quality performance;
 - a measured range or fade margin;
 - hardware support for the selected MCS;
 - that more receiver sites create proportional capacity.
@@ -312,18 +312,18 @@ Each run writes:
 
 The 1,000-microphone 6 MHz and 8 MHz cases were executed in GitHub Actions with seed 20261207. This run uses the explicit three-pilot-per-resource-block pattern and the packet-completion-first scheduler. It supersedes the earlier 58/78 figures from the pilot-free resource-grid model.
 
-Each microphone packet is 639 bits. A 12-subcarrier resource block contains three pilot resource elements and nine data resource elements. With 16-QAM 3/4, the scheduler budgets:
+The audio/header/transport budget is 639 bits per 5 ms packet. The sampled OFDM link adds 16 CRC-16 bits and six convolutional termination bits, so the scheduler budgets 661 bits. A 12-subcarrier resource block contains three pilot resource elements and nine data resource elements. With 16-QAM 3/4, the scheduler budgets:
 
 `9 data subcarriers × 4 bits/symbol × 3/4 code rate = 27 net bits per resource unit`
 
-Therefore each packet requires 24 resource-block/symbol units. The resulting per-frame budget is:
+Therefore each packet requires 25 resource-block/symbol units. The resulting per-frame budget is:
 
 | Result | 6 MHz | 8 MHz |
 |---|---:|---:|
 | Usable resource units per 5 ms frame | 1,056 | 1,408 |
-| Units required per packet | 24 | 24 |
-| Complete microphone packets | **44** | **58** |
-| Packets missing the 5 ms deadline | 956 | 942 |
+| Units required per packet | 25 | 25 |
+| Complete microphone packets | **42** | **56** |
+| Packets missing the 5 ms deadline | 958 | 944 |
 | MCS assigned to resource units | 16-QAM 3/4 | 16-QAM 3/4 |
 | Allocated units accepted by CQI threshold | 1,056 / 1,056 | 1,408 / 1,408 |
 | CQI-threshold failures | 0 | 0 |
@@ -340,7 +340,7 @@ The sampled complex-baseband receiver then generated IFFT/CP waveforms and demod
 | Cyclic-prefix margin after maximum tap | 5 samples | 5 samples |
 | True SNR p05 / median / p95 | 61.82 / 73.58 / 87.38 dB | 61.82 / 73.59 / 87.39 dB |
 
-The pilot-only NMSE is very low because the assumed link budget produces high SNR at the pilots. The larger data-channel NMSE measures interpolation error between the pilot positions. The measured BER is **uncoded and pre-FEC**; the configured 3/4 code rate is only used to budget packet payload. There is no FEC encoder or decoder, so these BER figures are not post-FEC audio error rates.
+The pilot-only NMSE is very low because the assumed link budget produces high SNR at the pilots. The larger data-channel NMSE measures interpolation error between the pilot positions. The sampled receiver now applies a K=7 rate-1/2 convolutional mother code, deterministic puncturing/rate matching, hard-decision Viterbi decoding and CRC-16 verification. Pre-FEC BER and post-Viterbi bit errors are distinct metrics; packet delivery is counted only when the scheduler completes the packet and its CRC passes. See [packet-fec.md](packet-fec.md) for the packet format and coding boundary.
 
 These very high SNR values are an optimistic one-receiver reference, not a realistic venue guarantee. The configuration assumes a 600 MHz carrier, 10 dBm transmitter power, a 7 dB receiver noise figure, a central receiver, and a 30 m × 20 m hall with a statistical tapped-delay channel. Wall attenuation, body shadowing, antenna patterns, polarization, RF front-end effects, external co-channel signals, receiver blocking and multi-site combining are not included. The run is therefore **resource- and packet-deadline-limited under the current assumptions**, not evidence that real microphones would achieve zero radio packet loss.
 
@@ -391,7 +391,7 @@ The scheduling policy also changes from a single-frame link-quality ranking to *
 Run the 1,000-microphone fairness studies:
 
 ```bash
-wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 23 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
+wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 24 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
 wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 --temporal-correlation 0.95 --out results/ofdma-loop-8mhz
 ```
 
@@ -423,6 +423,6 @@ The controller writes:
 
 The controller **does not retransmit missed packets**. Each 5 ms audio packet has a hard deadline; a miss is counted as a dropped packet, and service age is only a scheduling priority for the next new packet. This is not an ARQ protocol or a jitter buffer. It demonstrates how a scheduler can rotate service among microphones over time while accounting for delayed, partial pilot feedback.
 
-The AR(1) correlation parameter controls how quickly diffuse taps change from frame to frame. A value near 1 means slow channel variation; a lower value means faster fading. It is a block-fading model, not a Doppler/oscillator/continuous-motion implementation. The controller still assumes perfect frame timing, no residual CFO/phase noise, no external co-channel interference, no receiver blocking and no FEC decoder. The reported BER remains uncoded/pre-FEC.
+The AR(1) correlation parameter controls how quickly diffuse taps change from frame to frame. A value near 1 means slow channel variation; a lower value means faster fading. It is a block-fading model, not a Doppler/oscillator/continuous-motion implementation. The controller still assumes perfect frame timing, no residual CFO/phase noise, no external co-channel interference, and no receiver blocking. It now includes packet FEC and CRC, but does not include soft-decision decoding, a standardized code profile, interleaving, retransmission, HARQ, or an audio codec.
 
 A fair production scheduler will eventually need more than service age: per-session weights, queue occupancy, audio priority, retransmission policy, explicit latency budgets and channel-quality uncertainty should be included. This experiment provides a measurable baseline for CQI feedback age and starvation avoidance; it is not a production protocol.
