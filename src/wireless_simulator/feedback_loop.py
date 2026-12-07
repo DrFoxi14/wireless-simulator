@@ -62,7 +62,7 @@ class OFDMAFeedbackLoopResult:
                 "A scheduler-complete packet is counted as delivered only if the sampled receiver Viterbi-decodes the packet and its CRC-16 passes.",
                 "Scheduler completion and CRC-verified delivery are reported separately; a packet that misses its 5 ms frame deadline or fails its CRC is not carried into the next frame.",
                 "The scheduler prioritizes greater service age before median CQI, then uses a seeded tie-breaker.",
-                "The model still assumes perfect frame timing, no residual CFO/phase noise, no Doppler beyond block fading, and no external co-channel interference.",
+                "The model still assumes a common frame/symbol clock and no timing-advance error. Residual CFO is an optional uncorrected per-portable impairment; phase noise, Doppler beyond block fading and external co-channel interference are not modeled.",
             ],
         }
 
