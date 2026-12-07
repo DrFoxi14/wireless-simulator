@@ -440,8 +440,8 @@ def evolve_ofdma_channel(
 
     Geometry, site positions, path loss, shadowing and the delay profile remain
     fixed. Diffuse multipath taps follow a complex AR(1) process independently
-    for each receiver-site/microphone link. Best-site association is recomputed
-    from the median true SNR in the new frame.
+    for each receiver-site/microphone link. The primary-site association is
+    held fixed so pilot CQI feedback remains tied to the same receiver.
     """
     if frame_index < 1:
         raise ValueError("frame_index must be >= 1")
