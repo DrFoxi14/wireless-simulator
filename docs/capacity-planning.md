@@ -395,6 +395,27 @@ wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 23 -
 wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 --temporal-correlation 0.95 --out results/ofdma-loop-8mhz
 ```
 
+### Full-scale multi-frame reference results
+
+Both 1,000-microphone runs completed in GitHub Actions with seed 20261207 and temporal correlation 0.95:
+
+| Multi-frame metric | 6 MHz | 8 MHz |
+|---|---:|---:|
+| Frames simulated | 23 | 18 |
+| Wall-clock audio span represented (5 ms/frame) | 115 ms | 90 ms |
+| Total completed packets | 1,012 | 1,044 |
+| Unique microphones served at least once | **1,000 / 1,000** | **1,000 / 1,000** |
+| Jain fairness index over completed-packet counts | **0.98856** | **0.96284** |
+| Pilot-derived user/RB feedback updates | 5,574 | 6,121 |
+| Maximum final service age | 22 frames | 17 frames |
+| Maximum final age of an unrefreshed user/RB CQI | 23 frames | 18 frames |
+
+This demonstrates that the service-age policy rotates service so every microphone receives at least one packet during the simulated 90–115 ms interval. It does **not** make all 1,000 links active in every 5 ms frame. The one-frame capacity remains 44 packets at 6 MHz and 58 at 8 MHz; other microphone packets miss their per-frame deadlines. Some users are served more than once, which is why the total completed-packet count exceeds 1,000.
+
+The Jain index is calculated from each microphone's number of completed packets over the whole run. The maximum final service age is the number of consecutive frames since the last completed packet for the least-recently-served microphone; it can remain high even after every microphone has been served at least once. The CQI feedback age is tracked per microphone/resource-block pair, so some frequency blocks can retain old estimates even when the microphone itself has recently received service.
+
+The complete JSON/CSV outputs are attached to the [full multi-frame GitHub Actions run](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47863421048) as the `wireless-audio-reference-experiments` artifact.
+
 The controller writes:
 - `summary.json`: total completed packets, number of unique microphones served, Jain fairness index, maximum final service age, pilot feedback update count and per-frame results;
 - `frames.csv`: completed/missed packets, pilot-CQI updates, stale CQI count/age, BER, EVM and channel-estimation NMSE for each frame;
