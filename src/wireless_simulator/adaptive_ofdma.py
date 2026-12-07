@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from .fec import CRC16_BITS, FEC_TAIL_BITS
 from .ofdma_channel import OFDMALinkConfig, OFDMAChannelRealization, build_ofdma_channel
 
 
@@ -74,6 +75,7 @@ class AdaptiveOFDMAScheduleResult:
             "scheduler_policy": "packet_completion_priority_by_median_cqi",
             "config": asdict(self.config),
             "packet_bits_per_microphone": self.packet_bits_per_microphone,
+            "packet_integrity_overhead_bits": {"crc16": CRC16_BITS, "convolutional_tail": FEC_TAIL_BITS},
             "phy_resource_units": self.phy_resource_units,
             "usable_resource_units_after_phy_and_reserve": self.usable_resource_units,
             "allocated_resource_units": self.allocated_resource_units,
@@ -102,7 +104,7 @@ class AdaptiveOFDMAScheduleResult:
                 "The MCS threshold table is a tunable research assumption, not a standardized WMAS or LTE/5G table.",
                 "A resource unit succeeds when its true simulated SNR meets the selected MCS threshold; this hard threshold is not a BLER curve.",
                 "A static tapped-delay channel is held constant over one 5 ms frame.",
-                "The scheduler includes explicit pilot-carrier overhead but does not implement a pilot-based feedback loop, FEC decoder, or audio codec.",
+                "The packet bit budget includes CRC-16 and six convolutional-code termination bits; sampled waveform delivery is verified separately by FEC decoding and CRC.",
                 "The scheduler prioritizes service age first, then median estimated or pilot-feedback CQI; it is not a full proportional-fair optimizer.",
                 "When CQI feedback is supplied, unmeasured user/resource-block pairs may retain stale CQI until a pilot observation updates them.",
             ],
@@ -180,7 +182,9 @@ def schedule_adaptive_ofdma_frame(
     required_rate = (
         config.audio_bitrate_bps + packet_header_rate
     ) * (1.0 + config.transport_overhead_fraction)
-    packet_bits = int(ceil(required_rate * frame_s - 1e-12))
+    application_and_transport_bits = int(ceil(required_rate * frame_s - 1e-12))
+    # The packet budget includes CRC and trellis termination, not just audio/header bits.
+    packet_bits = application_and_transport_bits + CRC16_BITS + FEC_TAIL_BITS
 
     true_snr = channel.true_snr_by_resource_block_db
     if cqi_feedback_snr_db is None:
