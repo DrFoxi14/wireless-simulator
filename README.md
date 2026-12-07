@@ -14,12 +14,13 @@ The primary research question is how 100–1,000 active audio transmitters can s
 - Multiuser detection: matched filter, decorrelator, and linear MMSE.
 - Python v0.2 complex-baseband burst model: RRC pulse shaping, fractional timing, complex multipath, per-link carrier-frequency offset, imperfect channel templates, complex AWGN, and joint MMSE detection.
 - **Analytical dense-capacity planner:** compares WMAS TDMA/TDD, OFDMA, DSSS/CDMA, and narrowband FDMA using the same encoded-audio demand, packet overhead, FEC, PHY overhead, uplink share, guard time, and capacity reserve.
+- **Deterministic OFDMA grid scheduler:** builds a time-frequency resource grid from subcarrier spacing, cyclic prefix, edge guards, TDD switching guard and whole resource-block-symbol packet allocations.
 - Browser preview: editable indoor scenario, local real-valued BPSK chip-block simulation, spatial view, weakest-link table, BER distribution, and bitrate sanity check.
 - Outputs: JSON summaries, CSV user data, and optional diagnostic plots.
 
 ## Capacity planning for 100–1,000 microphones
 
-The first candidate is a WMAS-like shared wideband carrier managed by a base station. Microphones do not all transmit full-band continuously: the scheduler assigns periodic time/frequency resources. The current analytical planner is a transparent first filter, not an OFDM/TDMA waveform simulation.
+The first candidate is a WMAS-like shared wideband carrier managed by a base station. Microphones do not all transmit full-band continuously: the scheduler assigns periodic time/frequency resources. The repository now includes an analytical capacity planner, a deterministic TDMA packet-frame scheduler, and a separate OFDMA time-frequency grid scheduler. These are resource models, not yet sampled OFDM/TDMA radio waveforms.
 
 Run the 1,000-microphone reference cases (6 MHz comparison and 8 MHz European channel width):
 
