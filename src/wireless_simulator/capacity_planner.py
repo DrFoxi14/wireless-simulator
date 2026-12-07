@@ -122,6 +122,15 @@ def _carriers_needed(users: int, per_carrier_capacity: int) -> int | None:
     return int(ceil(users / per_carrier_capacity))
 
 
+def _nominal_total_bandwidth(
+    users: int, per_carrier_capacity: int, carrier_bandwidth_hz: float
+) -> float | None:
+    count = _carriers_needed(users, per_carrier_capacity)
+    if count is None:
+        return None
+    return count * carrier_bandwidth_hz
+
+
 def evaluate_capacity(config: CapacityConfig) -> CapacityResult:
     """Compare four access families using the same audio demand and RF budget."""
     config.validate()
@@ -195,13 +204,12 @@ def evaluate_capacity(config: CapacityConfig) -> CapacityResult:
         aggregate_demand / spectral_efficiency,
     )
 
-    schemes: dict[str, dict[str, int | float | bool | str]] = {
+    schemes: dict[str, dict[str, int | float | bool | str | None]] = {
         "wmas_tdma_tdd": {
             "max_microphones_per_carrier": tdma_users,
             "carriers_required": _carriers_needed(config.microphones, tdma_users),
-            "nominal_total_bandwidth_hz": (
-                _carriers_needed(config.microphones, tdma_users) * config.channel_bandwidth_hz
-                if tdma_users > 0 else float("inf")
+            "nominal_total_bandwidth_hz": _nominal_total_bandwidth(
+                config.microphones, tdma_users, config.channel_bandwidth_hz
             ),
             "single_carrier_feasible": config.microphones <= tdma_users,
             "guard_fraction_at_requested_load": tdma_guard_load,
@@ -210,9 +218,8 @@ def evaluate_capacity(config: CapacityConfig) -> CapacityResult:
         "ofdma": {
             "max_microphones_per_carrier": ofdma_users,
             "carriers_required": _carriers_needed(config.microphones, ofdma_users),
-            "nominal_total_bandwidth_hz": (
-                _carriers_needed(config.microphones, ofdma_users) * config.channel_bandwidth_hz
-                if ofdma_users > 0 else float("inf")
+            "nominal_total_bandwidth_hz": _nominal_total_bandwidth(
+                config.microphones, ofdma_users, config.channel_bandwidth_hz
             ),
             "single_carrier_feasible": config.microphones <= ofdma_users,
             "required_bandwidth_as_one_continuous_carrier_hz": required_ofdma_bandwidth,
@@ -220,9 +227,8 @@ def evaluate_capacity(config: CapacityConfig) -> CapacityResult:
         "dsss_cdma": {
             "max_microphones_per_carrier": cdma_users,
             "carriers_required": _carriers_needed(config.microphones, cdma_users),
-            "nominal_total_bandwidth_hz": (
-                _carriers_needed(config.microphones, cdma_users) * config.channel_bandwidth_hz
-                if cdma_users > 0 else float("inf")
+            "nominal_total_bandwidth_hz": _nominal_total_bandwidth(
+                config.microphones, cdma_users, config.channel_bandwidth_hz
             ),
             "single_carrier_feasible": config.microphones <= cdma_users,
             "processing_gain_at_requested_audio_rate": processing_gain,
@@ -233,9 +239,8 @@ def evaluate_capacity(config: CapacityConfig) -> CapacityResult:
         "narrowband_fdma": {
             "max_microphones_per_carrier": fdma_users,
             "carriers_required": _carriers_needed(config.microphones, fdma_users),
-            "nominal_total_bandwidth_hz": (
-                _carriers_needed(config.microphones, fdma_users) * config.channel_bandwidth_hz
-                if fdma_users > 0 else float("inf")
+            "nominal_total_bandwidth_hz": _nominal_total_bandwidth(
+                config.microphones, fdma_users, config.channel_bandwidth_hz
             ),
             "single_carrier_feasible": config.microphones <= fdma_users,
             "channel_spacing_hz": config.fdma_channel_spacing_hz,
