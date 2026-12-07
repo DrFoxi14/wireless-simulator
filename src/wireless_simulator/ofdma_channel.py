@@ -50,8 +50,9 @@ class OFDMALinkConfig(OFDMAConfig):
         ):
             if not isfinite(value) or value <= 0.0:
                 raise ValueError(f"{name} must be finite and > 0")
+        if not isfinite(self.tx_power_dbm):
+            raise ValueError("tx_power_dbm must be finite")
         for name, value in (
-            ("tx_power_dbm", self.tx_power_dbm),
             ("receiver_noise_figure_db", self.receiver_noise_figure_db),
             ("shadowing_std_db", self.shadowing_std_db),
             ("rician_k_db", self.rician_k_db),
