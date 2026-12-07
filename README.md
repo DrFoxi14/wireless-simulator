@@ -19,7 +19,7 @@ The primary research question is how 100–1,000 active audio transmitters can s
 - **CQI-aware adaptive OFDMA:** selects a per-user/per-block MCS from estimated SNR, greedily allocates resource units, and counts failed allocations when true SNR does not meet the selected threshold.
 - **Browser preview:** editable indoor scenario, local real-valued BPSK chip-block simulation, spatial view, weakest-link table, BER distribution, and bitrate sanity check.
 
-The adaptive OFDMA layer includes a statistical frequency-selective channel and noisy per-resource-block CQI. The sampled OFDM command additionally implements IFFT/FFT, cyclic prefix, explicit pilot symbols, LS channel estimates, interpolation, equalization and uncoded QAM demodulation. It is not a standards-compliant WMAS PHY, FEC decoder, or audio-codec simulation.
+The adaptive OFDMA layer includes a statistical frequency-selective channel and noisy per-resource-block CQI. The sampled OFDM command additionally implements IFFT/FFT, cyclic prefix, explicit pilot symbols, LS channel estimates, interpolation, equalization and uncoded QAM demodulation. The multi-frame controller feeds pilot-derived CQI into the next frame and tracks service age/fairness. These are research models, not a standards-compliant WMAS PHY, FEC decoder, or audio-codec simulation.
 
 ## Install and test
 
@@ -71,9 +71,18 @@ wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_6mhz.json --out res
 wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz.json --out results/ofdma-waveform-8mhz
 ~~~
 
+Run the multi-frame pilot-CQI feedback and service-age fairness experiment:
+
+~~~bash
+wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 23 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
+wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 --temporal-correlation 0.95 --out results/ofdma-loop-8mhz
+~~~
+
 The OFDMA reference numerology is configurable: 15 kHz subcarrier spacing, 4.7 μs cyclic prefix, 12 subcarriers per resource block, 10% edge guard, and a 20 μs TDD switching guard. It is an engineering assumption, not a standardized WMAS waveform.
 
-See [docs/capacity-planning.md](docs/capacity-planning.md) for formulas, per-carrier limits, model boundaries, and technical references.
+The sampled receiver's pilot CQI is fed into subsequent frames by the `wireless-ofdma-loop` command. It keeps stale estimates for user/resource-block pairs that were not measured and prioritizes microphones with greater service age. The loop reports unique users served and Jain fairness, but packets that miss the 5 ms deadline are counted as dropped, not retransmitted.
+
+See [docs/capacity-planning.md](docs/capacity-planning.md) for formulas, per-carrier limits, frame results, model boundaries, and technical references.
 
 The current sampled-waveform reference run (seed 20261207) schedules 44 complete 5 ms microphone packets in 6 MHz and 58 in 8 MHz after explicit pilot overhead. Its measured uncoded/pre-FEC BER is 0.000447 and 0.001026 respectively. These are outputs of the configured statistical channel and synchronized OFDM baseband model, not guaranteed radio performance. The run's JSON/CSV outputs are available in the [GitHub Actions artifact](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47861296853).
 
