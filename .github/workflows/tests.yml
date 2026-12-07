@@ -40,7 +40,7 @@ jobs:
       - name: Run 1,000-microphone multi-frame pilot-feedback fairness experiments
         if: matrix.python-version == '3.12'
         run: |
-          wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 23 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
+          wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 24 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
           wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 --temporal-correlation 0.95 --out results/ofdma-loop-8mhz
       - name: Upload adaptive OFDMA reference results
         if: success() && matrix.python-version == '3.12'
