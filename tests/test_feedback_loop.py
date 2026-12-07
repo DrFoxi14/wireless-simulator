@@ -78,10 +78,13 @@ def test_feedback_loop_updates_pilot_cqi_and_rotates_service_to_waiting_users():
         temporal_correlation=0.95,
     )
 
-    assert result.frames[0]["microphones_completed"] == 44
-    assert result.frames[1]["microphones_completed"] == 44
+    assert result.frames[0]["microphones_completed"] == 42
+    assert result.frames[1]["microphones_completed"] == 42
+    assert result.frames[0]["microphones_scheduler_completed"] == 42
+    assert result.frames[1]["microphones_scheduler_completed"] == 42
     assert result.unique_users_served == 50
-    assert result.total_completed_packets == 88
+    assert result.total_completed_packets == 84
+    assert result.total_scheduler_completed_packets == 84
     assert result.pilot_feedback_updates > 0
     assert result.final_feedback_age_max_frames >= 1
     assert result.maximum_final_service_age_frames == 1
