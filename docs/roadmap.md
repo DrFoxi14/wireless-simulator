@@ -20,6 +20,7 @@
 - WMAS-style TDMA/TDD capacity with corrected per-packet guard-time accounting.
 - Deterministic periodic packet-slot scheduler with per-frame airtime, slot positions, deadline misses and completion latency.
 - OFDMA shared-carrier resource budget.
+- Deterministic OFDMA time-frequency grid with 15 kHz/4.7 μs reference numerology, edge guards, TDD split, RB-symbol packet allocations and deadline misses.
 - DSSS/CDMA equal-power processing-gain bound.
 - Narrowband FDMA channel-spacing and aggregate-rate bound.
 - Explicit audio bitrate, packet headers, transport overhead, FEC, PHY overhead, uplink allocation and engineering reserve.
@@ -27,8 +28,9 @@
 
 ## v0.4 — Waveform-level WMAS/OFDM scheduler (next)
 
-- Map the tested deterministic TDMA frame onto sampled RF/baseband bursts.
-- Add a time/frequency resource grid, including OFDM numerology, pilot and cyclic-prefix modelling.
+- Map the tested deterministic TDMA frame and OFDMA resource grid onto sampled complex-baseband bursts.
+- Model pilot positions, cyclic prefix, measured indoor multipath and frequency-selective fading.
+- Add channel quality feedback, adaptive MCS and frequency-aware resource assignment.
 - Model deterministic frame structure, TDD direction split and RF guard intervals.
 - OFDM numerology, subcarrier/resource-block allocation, pilot and cyclic-prefix modelling.
 - Device timing advance, CFO/sample-clock tracking and channel-aware MCS.
