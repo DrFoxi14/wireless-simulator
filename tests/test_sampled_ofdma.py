@@ -159,3 +159,31 @@ def test_qam_llr_rejects_non_positive_noise_variance():
             2,
             noise_variance=0.0,
         )
+
+
+
+def test_qam_llr_accepts_per_symbol_noise_variance():
+    bits_per_symbol = 4
+    bits = np.asarray(
+        [0, 0, 0, 1, 0, 1, 1, 1, 1, 0, 1, 0],
+        dtype=np.uint8,
+    )
+    symbols = qam_modulate(bits, bits_per_symbol)
+    variances = np.linspace(0.01, 0.08, symbols.size)
+    llrs = qam_demodulate_llr(
+        symbols,
+        bits_per_symbol,
+        noise_variance=variances,
+    )
+
+    np.testing.assert_array_equal((llrs < 0.0).astype(np.uint8), bits)
+    assert np.all(np.isfinite(llrs))
+
+
+def test_qam_llr_rejects_non_finite_symbols():
+    with pytest.raises(ValueError):
+        qam_demodulate_llr(
+            np.asarray([complex(float("nan"), 0.0)]),
+            2,
+            noise_variance=0.1,
+        )
