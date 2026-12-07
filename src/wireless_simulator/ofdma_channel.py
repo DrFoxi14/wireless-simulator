@@ -1,0 +1,278 @@
+"""Frequency-selective indoor channel and per-resource-block CQI model.
+
+The model creates a statistically reproducible tapped-delay-line channel for
+each portable, evaluates its complex frequency response over the OFDMA
+subcarriers, and derives true and noisy per-resource-block SNR estimates.
+
+It is a link-budget/channel abstraction, not a measured venue channel or a
+complete RF/OFDM receiver implementation.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, fields
+from math import isfinite
+from typing import Any
+
+import numpy as np
+
+from .channel import log_distance_path_loss_db, thermal_noise_dbm
+from .ofdma_scheduler import OFDMAConfig
+
+
+@dataclass(frozen=True)
+class OFDMALinkConfig(OFDMAConfig):
+    """OFDMA configuration with indoor propagation and CQI parameters."""
+
+    carrier_frequency_hz: float = 600_000_000.0
+    tx_power_dbm: float = 10.0
+    receiver_noise_figure_db: float = 7.0
+    path_loss_exponent: float = 2.2
+    shadowing_std_db: float = 4.0
+    channel_model: str = "rayleigh"
+    rician_k_db: float = 6.0
+    max_delay_us: float = 4.0
+    multipath_taps: int = 6
+    delay_profile_decay_us: float = 1.5
+    cqi_estimation_error_db_rms: float = 1.5
+    hall_width_m: float = 30.0
+    hall_depth_m: float = 20.0
+    seed: int = 20261207
+
+    def validate(self) -> None:
+        super().validate()
+        for name, value in (
+            ("carrier_frequency_hz", self.carrier_frequency_hz),
+            ("path_loss_exponent", self.path_loss_exponent),
+            ("delay_profile_decay_us", self.delay_profile_decay_us),
+            ("hall_width_m", self.hall_width_m),
+            ("hall_depth_m", self.hall_depth_m),
+        ):
+            if not isfinite(value) or value <= 0.0:
+                raise ValueError(f"{name} must be finite and > 0")
+        for name, value in (
+            ("tx_power_dbm", self.tx_power_dbm),
+            ("receiver_noise_figure_db", self.receiver_noise_figure_db),
+            ("shadowing_std_db", self.shadowing_std_db),
+            ("rician_k_db", self.rician_k_db),
+            ("max_delay_us", self.max_delay_us),
+            ("cqi_estimation_error_db_rms", self.cqi_estimation_error_db_rms),
+        ):
+            if not isfinite(value) or value < 0.0:
+                raise ValueError(f"{name} must be finite and >= 0")
+        if self.receiver_noise_figure_db > 30.0:
+            raise ValueError("receiver_noise_figure_db must be <= 30 dB")
+        if self.shadowing_std_db > 30.0:
+            raise ValueError("shadowing_std_db must be <= 30 dB")
+        if self.channel_model not in {"rayleigh", "rician"}:
+            raise ValueError("channel_model must be 'rayleigh' or 'rician'")
+        if self.multipath_taps < 1:
+            raise ValueError("multipath_taps must be >= 1")
+        if self.max_delay_us == 0.0 and self.multipath_taps > 1:
+            raise ValueError("max_delay_us must be > 0 when multipath_taps > 1")
+
+    @classmethod
+    def from_dict(cls, values: dict[str, Any]) -> "OFDMALinkConfig":
+        known = {item.name for item in fields(cls)}
+        unknown = set(values) - known
+        if unknown:
+            raise ValueError(f"Unknown configuration keys: {', '.join(sorted(unknown))}")
+        config = cls(**values)
+        config.validate()
+        return config
+
+
+@dataclass(frozen=True)
+class OFDMAChannelRealization:
+    config: OFDMALinkConfig
+    user_positions_m: np.ndarray
+    distances_m: np.ndarray
+    received_power_dbm: np.ndarray
+    noise_power_dbm: float
+    subcarrier_frequency_offsets_hz: np.ndarray
+    tap_delays_us: np.ndarray
+    normalized_tap_powers: np.ndarray
+    channel_response: np.ndarray
+    true_snr_by_resource_block_db: np.ndarray
+    estimated_snr_by_resource_block_db: np.ndarray
+
+    @property
+    def resource_blocks(self) -> int:
+        return int(self.true_snr_by_resource_block_db.shape[1])
+
+    @property
+    def active_subcarriers(self) -> int:
+        return int(self.channel_response.shape[1])
+
+    @property
+    def resource_block_bandwidth_hz(self) -> float:
+        return (
+            self.config.subcarriers_per_resource_block
+            * self.config.subcarrier_spacing_hz
+        )
+
+    @property
+    def coherence_bandwidth_approx_hz(self) -> float:
+        if self.config.max_delay_us <= 0.0:
+            return float("inf")
+        return 1.0 / (self.config.max_delay_us * 1e-6)
+
+    def summary(self) -> dict[str, Any]:
+        true = self.true_snr_by_resource_block_db
+        estimated = self.estimated_snr_by_resource_block_db
+        per_user_spread = np.quantile(true, 0.95, axis=1) - np.quantile(
+            true, 0.05, axis=1
+        )
+        return {
+            "model": "indoor_frequency_selective_tapped_delay_line",
+            "config": asdict(self.config),
+            "receiver_noise_power_dbm_over_channel": self.noise_power_dbm,
+            "resource_blocks": self.resource_blocks,
+            "active_subcarriers": self.active_subcarriers,
+            "resource_block_bandwidth_hz": self.resource_block_bandwidth_hz,
+            "coherence_bandwidth_approx_hz": self.coherence_bandwidth_approx_hz,
+            "resource_block_to_coherence_bandwidth_ratio": (
+                self.resource_block_bandwidth_hz
+                / self.coherence_bandwidth_approx_hz
+                if isfinite(self.coherence_bandwidth_approx_hz)
+                else 0.0
+            ),
+            "cyclic_prefix_covers_configured_max_delay": (
+                self.config.cyclic_prefix_us >= self.config.max_delay_us
+            ),
+            "tap_delays_us": self.tap_delays_us.tolist(),
+            "normalized_tap_powers": self.normalized_tap_powers.tolist(),
+            "received_power_dbm_percentiles": np.quantile(
+                self.received_power_dbm, [0.05, 0.50, 0.95]
+            ).tolist(),
+            "true_snr_db_percentiles": np.quantile(
+                true, [0.05, 0.50, 0.95]
+            ).tolist(),
+            "estimated_snr_db_percentiles": np.quantile(
+                estimated, [0.05, 0.50, 0.95]
+            ).tolist(),
+            "per_user_frequency_selectivity_db_percentiles": np.quantile(
+                per_user_spread, [0.05, 0.50, 0.95]
+            ).tolist(),
+            "model_boundaries": [
+                "One central receive point is located at the hall centre; portable locations are uniform over the rectangular floor plan.",
+                "Path loss uses a log-distance model referenced to free-space Friis loss at one metre.",
+                "The tapped-delay-line profile is an assumed exponential power-delay profile, not a measured room impulse response.",
+                "Maximum path delay and coherence bandwidth are related by the approximate Bc = 1/tau_max rule.",
+                "Each portable has one time-invariant channel realization for one simulated frame.",
+                "CQI error is represented as independent Gaussian SNR-estimation error per user and resource block.",
+                "Receiver combining, antenna patterns, polarization, interference from external systems and receiver blocking are not modeled.",
+            ],
+        }
+
+
+def _tap_profile(config: OFDMALinkConfig) -> tuple[np.ndarray, np.ndarray]:
+    """Build deterministic tap delays and a normalized exponential PDP."""
+    if config.multipath_taps == 1:
+        delays_us = np.asarray([0.0], dtype=float)
+    else:
+        delays_us = np.linspace(
+            0.0, config.max_delay_us, config.multipath_taps, dtype=float
+        )
+    powers = np.exp(-delays_us / config.delay_profile_decay_us)
+    powers /= np.sum(powers)
+    return delays_us, powers
+
+
+def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
+    """Generate per-portable frequency responses and true/noisy RB SNR values."""
+    config.validate()
+    rng = np.random.default_rng(config.seed)
+
+    active_subcarriers = (
+        int(
+            np.floor(
+                config.channel_bandwidth_hz
+                * (1.0 - config.edge_guard_fraction)
+                / config.subcarrier_spacing_hz
+            )
+        )
+        // config.subcarriers_per_resource_block
+    ) * config.subcarriers_per_resource_block
+    resource_blocks = active_subcarriers // config.subcarriers_per_resource_block
+    if active_subcarriers < config.subcarriers_per_resource_block:
+        raise ValueError("Channel bandwidth leaves no complete resource block")
+
+    carrier_offsets = (
+        np.arange(active_subcarriers, dtype=float)
+        - (active_subcarriers - 1.0) / 2.0
+    ) * config.subcarrier_spacing_hz
+
+    x = rng.uniform(0.0, config.hall_width_m, size=config.microphones)
+    y = rng.uniform(0.0, config.hall_depth_m, size=config.microphones)
+    positions = np.column_stack((x, y))
+    base_position = np.asarray(
+        [config.hall_width_m / 2.0, config.hall_depth_m / 2.0]
+    )
+    distances = np.maximum(
+        np.linalg.norm(positions - base_position[None, :], axis=1), 1.0
+    )
+
+    path_loss = log_distance_path_loss_db(
+        distances,
+        config.carrier_frequency_hz,
+        config.path_loss_exponent,
+    )
+    shadowing_db = rng.normal(0.0, config.shadowing_std_db, size=config.microphones)
+    received_power_dbm = config.tx_power_dbm - path_loss - shadowing_db
+
+    tap_delays_us, tap_powers = _tap_profile(config)
+    tap_delays_s = tap_delays_us * 1e-6
+    delay_phasors = np.exp(
+        -2j * np.pi * tap_delays_s[:, None] * carrier_offsets[None, :]
+    )
+
+    response = np.empty(
+        (config.microphones, active_subcarriers), dtype=np.complex128
+    )
+    for user in range(config.microphones):
+        diffuse = (
+            rng.normal(size=config.multipath_taps)
+            + 1j * rng.normal(size=config.multipath_taps)
+        ) / np.sqrt(2.0)
+        taps = diffuse * np.sqrt(tap_powers)
+        if config.channel_model == "rician":
+            k_linear = 10.0 ** (config.rician_k_db / 10.0)
+            taps = taps / np.sqrt(k_linear + 1.0)
+            taps[0] += np.sqrt(k_linear / (k_linear + 1.0))
+        response[user, :] = np.sum(taps[:, None] * delay_phasors, axis=0)
+
+    gains = np.abs(response).reshape(
+        config.microphones,
+        resource_blocks,
+        config.subcarriers_per_resource_block,
+    ) ** 2
+    mean_gain_by_rb = np.mean(gains, axis=2)
+    noise_power_dbm = thermal_noise_dbm(
+        config.channel_bandwidth_hz,
+        config.receiver_noise_figure_db,
+    )
+    average_link_snr_db = received_power_dbm - noise_power_dbm
+    true_snr = average_link_snr_db[:, None] + 10.0 * np.log10(
+        np.maximum(mean_gain_by_rb, np.finfo(float).tiny)
+    )
+    cqi_error = rng.normal(
+        0.0,
+        config.cqi_estimation_error_db_rms,
+        size=(config.microphones, resource_blocks),
+    )
+    estimated_snr = true_snr + cqi_error
+
+    return OFDMAChannelRealization(
+        config=config,
+        user_positions_m=positions,
+        distances_m=distances,
+        received_power_dbm=received_power_dbm,
+        noise_power_dbm=float(noise_power_dbm),
+        subcarrier_frequency_offsets_hz=carrier_offsets,
+        tap_delays_us=tap_delays_us,
+        normalized_tap_powers=tap_powers,
+        channel_response=response,
+        true_snr_by_resource_block_db=true_snr,
+        estimated_snr_by_resource_block_db=estimated_snr,
+    )
