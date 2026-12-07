@@ -27,6 +27,7 @@ def small_config(**overrides):
         "cyclic_prefix_us": 4.7,
         "edge_guard_fraction": 0.10,
         "subcarriers_per_resource_block": 12,
+        "pilot_spacing_subcarriers": 6,
         "tdd_switch_guard_us": 20.0,
         "carrier_frequency_hz": 600_000_000.0,
         "tx_power_dbm": 10.0,
@@ -53,6 +54,15 @@ def test_adaptive_ofdma_grid_is_reproducible_and_machine_readable():
         config.microphones - first.scheduled_microphones
     )
     json.dumps(first.summary(), allow_nan=False)
+
+
+def test_scheduler_allocates_at_most_one_rb_per_user_per_symbol():
+    result = schedule_adaptive_ofdma_frame(small_config())
+    for row in result.resource_grid:
+        owners, counts = np.unique(
+            np.asarray(row)[np.asarray(row) > 0], return_counts=True
+        )
+        assert np.all(counts <= 1)
 
 
 def test_adaptive_scheduler_uses_distinct_user_and_mcs_allocations():
@@ -111,8 +121,8 @@ def test_low_receive_power_causes_no_usable_cqi_or_delivered_packets():
 @pytest.mark.parametrize(
     ("bandwidth_hz", "expected_completed", "expected_units"),
     [
-        (6_000_000.0, 58, 1056),
-        (8_000_000.0, 78, 1408),
+        (6_000_000.0, 44, 1056),
+        (8_000_000.0, 58, 1408),
     ],
 )
 def test_full_scale_reference_schedules_packet_deadlines(
@@ -132,4 +142,4 @@ def test_full_scale_reference_schedules_packet_deadlines(
     assert result.allocated_resource_units == expected_units
     assert result.successful_resource_units == expected_units
     assert result.failed_resource_units == 0
-    assert result.resource_units_per_microphone_ideal == 18
+    assert result.resource_units_per_microphone_ideal == 24
