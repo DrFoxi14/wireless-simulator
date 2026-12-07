@@ -38,6 +38,10 @@ class OFDMAFeedbackLoopResult:
             "config": asdict(self.config),
             "frame_count": self.frame_count,
             "temporal_correlation": self.temporal_correlation,
+            "packet_completion_semantics": (
+                "scheduler-level resource completion after CQI threshold acceptance; "
+                "not CRC-verified or FEC-decoded audio delivery"
+            ),
             "total_completed_packets": self.total_completed_packets,
             "unique_users_served": self.unique_users_served,
             "jain_fairness_index": self.jain_fairness_index,
@@ -52,6 +56,7 @@ class OFDMAFeedbackLoopResult:
                 "The next frame uses the previous pilot-derived CQI, so feedback is delayed by one frame.",
                 "The channel evolves as a correlated complex AR(1) process on diffuse multipath taps; geometry, path loss, shadowing and delay profile remain fixed.",
                 "Service age counts consecutive frames in which a microphone did not complete its current packet. It is a fairness priority, not a retransmission queue.",
+                "Packet completion means the scheduler assigned enough resource units and accepted them at its CQI threshold; sampled raw BER is reported separately and there is no CRC/FEC decoder to verify audio-packet delivery.",
                 "A packet that misses its 5 ms frame deadline is counted as missed; it is not carried into the next frame.",
                 "The scheduler prioritizes greater service age before median CQI, then uses a seeded tie-breaker.",
                 "The model still assumes perfect frame timing, no residual CFO/phase noise, no Doppler beyond block fading, and no external co-channel interference.",
