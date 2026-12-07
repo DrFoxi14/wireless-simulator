@@ -28,7 +28,7 @@ A packet is called **delivered** only when the scheduler completed its resource 
 
 The reference case previously required 639 bits per 5 ms packet before packet-integrity overhead. The sampled OFDM scheduler now reserves 16 CRC bits and six convolutional termination bits, for 661 scheduler-budget bits per packet.
 
-With the reference 16-QAM 3/4 MCS and nine data subcarriers per resource block, the ideal net allocation is 27 source-budget bits per RB-symbol. The required allocation rises from 24 to 25 RB-symbols per complete packet:
+With the reference 16-QAM 3/4 MCS and nine data subcarriers per resource block, the scheduler budgets 27 source-budget bits per RB-symbol, while each RB-symbol carries 36 physical coded bits. A 25-unit allocation therefore carries 900 coded bits for 661 terminated information bits, an effective convolutional code rate of approximately 0.734. The required allocation rises from 24 to 25 RB-symbols per complete packet:
 
 | Reference carrier | Usable RB-symbols per 5 ms frame | RB-symbols per complete packet | Scheduler-complete packets per frame |
 |---|---:|---:|---:|
