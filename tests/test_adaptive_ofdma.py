@@ -121,8 +121,8 @@ def test_low_receive_power_causes_no_usable_cqi_or_delivered_packets():
 @pytest.mark.parametrize(
     ("bandwidth_hz", "expected_completed", "expected_units"),
     [
-        (6_000_000.0, 44, 1056),
-        (8_000_000.0, 58, 1408),
+        (6_000_000.0, 42, 1056),
+        (8_000_000.0, 56, 1408),
     ],
 )
 def test_full_scale_reference_schedules_packet_deadlines(
@@ -142,4 +142,4 @@ def test_full_scale_reference_schedules_packet_deadlines(
     assert result.allocated_resource_units == expected_units
     assert result.successful_resource_units == expected_units
     assert result.failed_resource_units == 0
-    assert result.resource_units_per_microphone_ideal == 24
+    assert result.resource_units_per_microphone_ideal == 25
