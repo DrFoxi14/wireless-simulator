@@ -175,7 +175,9 @@ class OFDMAChannelRealization:
             "receiver_sites": {
                 "count": int(self.receiver_site_positions_m.shape[0]),
                 "positions_m": self.receiver_site_positions_m.tolist(),
-                "selected_site_by_microphone": self.selected_receiver_site_by_user.tolist(),
+                "selected_site_by_microphone": (
+                    self.selected_receiver_site_by_user + 1
+                ).tolist(),
                 "microphone_count_by_site": np.bincount(
                     self.selected_receiver_site_by_user,
                     minlength=self.receiver_site_positions_m.shape[0],
