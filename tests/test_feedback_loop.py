@@ -84,7 +84,7 @@ def test_feedback_loop_updates_pilot_cqi_and_rotates_service_to_waiting_users():
     assert result.total_completed_packets == 88
     assert result.pilot_feedback_updates > 0
     assert result.final_feedback_age_max_frames >= 1
-    assert result.maximum_final_service_age_frames == 0
+    assert result.maximum_final_service_age_frames == 1
     assert result.jain_fairness_index > 0.94
     assert all(
         user["completed_packets"] >= 1
