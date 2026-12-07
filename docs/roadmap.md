@@ -15,17 +15,21 @@
 - Imperfect channel templates and joint MMSE detection.
 - Isolated bursts with guard intervals; no cross-burst ISI or full synchronization loops yet.
 
-## v0.3 — Dense-capacity and access-architecture comparison (analytical baseline implemented)
+## v0.3 — Dense-capacity and access-architecture comparison (implemented)
 
-- WMAS-style TDMA/TDD capacity and per-packet guard-time budget.
+- WMAS-style TDMA/TDD capacity with corrected per-packet guard-time accounting.
+- Deterministic periodic packet-slot scheduler with per-frame airtime, slot positions, deadline misses and completion latency.
 - OFDMA shared-carrier resource budget.
 - DSSS/CDMA equal-power processing-gain bound.
 - Narrowband FDMA channel-spacing and aggregate-rate bound.
 - Explicit audio bitrate, packet headers, transport overhead, FEC, PHY overhead, uplink allocation and engineering reserve.
+- Reproducible 1,000-microphone / 6 MHz reference scenario and CLI tools.
 
 ## v0.4 — Waveform-level WMAS/OFDM scheduler (next)
 
-- Deterministic frame structure, TDMA slots, TDD direction split and guard intervals.
+- Map the tested deterministic TDMA frame onto sampled RF/baseband bursts.
+- Add a time/frequency resource grid, including OFDM numerology, pilot and cyclic-prefix modelling.
+- Model deterministic frame structure, TDD direction split and RF guard intervals.
 - OFDM numerology, subcarrier/resource-block allocation, pilot and cyclic-prefix modelling.
 - Device timing advance, CFO/sample-clock tracking and channel-aware MCS.
 - Reproducible load, outage, packet error and latency curves at 32, 64, 128, 256, 500 and 1,000 devices.
