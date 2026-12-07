@@ -49,7 +49,9 @@
 - Track scheduler-complete packets separately from CRC-verified packet delivery.
 - Use CRC-verified delivery for per-user service age, service counts and Jain fairness.
 - Run 1,000-microphone multi-frame 6 MHz and 8 MHz reference studies in CI.
-- Optional per-portable residual CFO injection and measured inter-carrier interference in the sampled OFDM receiver.
+- Optional per-portable residual CFO injection and measured inter-carrier/inter-user interference in the sampled OFDM receiver.
+- Multiple receive-site channels and sampled receiver chains, stable primary-site CQI association, and per-packet CRC selection diversity.
+- Selection diversity is not coherent MRC, LLR combining, or spatial multiplexing; site timing, fronthaul and synchronization remain unmodeled.
 - CFO estimation/correction, phase noise, Doppler, timing advance, retransmission and queueing remain next.
 - Add time-varying frequency-selective fading, packet error and outage curves at 32, 64, 128, 256, 500 and 1,000 devices.
 
@@ -67,7 +69,7 @@
 - Jitter buffers, packet erasures, retransmissions, and end-to-end latency accounting.
 - Per-channel audio quality metrics and synchronized multichannel playback analysis.
 
-## v0.9 — Distributed radio and hardware-in-the-loop
+## v0.9 — Coordinated radio and hardware-in-the-loop
 
 - Multiple coordinated base stations/carriers and spatial reuse.
 - AP fronthaul bandwidth, synchronization, jitter and loss model.
