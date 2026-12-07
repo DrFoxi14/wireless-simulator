@@ -1,0 +1,485 @@
+"""Sampled complex-baseband OFDM transmitter, channel, pilots and receiver.
+
+One synchronized uplink frame is generated with IFFT/CP, passed through the
+same quantized tapped-delay channels used by CQI, then processed with CP removal,
+FFT, least-squares pilot estimation, linear interpolation, equalization and QAM
+demodulation. The reported BER is uncoded/pre-FEC.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from math import sqrt
+from typing import Any
+
+import numpy as np
+
+from .adaptive_ofdma import AdaptiveOFDMAScheduleResult, MCS_PROFILES, schedule_adaptive_ofdma_frame
+from .channel import thermal_noise_dbm
+from .ofdma_channel import OFDMALinkConfig
+
+
+@dataclass(frozen=True)
+class SampledOFDMResult:
+    config: OFDMALinkConfig
+    schedule: AdaptiveOFDMAScheduleResult
+    fft_size: int
+    sample_rate_hz: float
+    cyclic_prefix_samples: int
+    symbol_samples: int
+    max_channel_delay_samples: int
+    cyclic_prefix_margin_samples: int
+    received_noise_power_dbm_over_sample_rate: float
+    data_bits_tested: int
+    data_bit_errors: int
+    raw_ber_pre_fec: float
+    data_symbols_tested: int
+    data_symbol_errors: int
+    evm_rms: float
+    pilot_resource_elements: int
+    data_resource_elements: int
+    pilot_overhead_fraction: float
+    channel_estimation_nmse: float
+    pilot_estimation_nmse: float
+    per_user: list[dict[str, Any]]
+    resource_block_estimates: list[dict[str, Any]]
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "model": "sampled_complex_baseband_ofdma_with_pilot_channel_estimation",
+            "config": asdict(self.config),
+            "waveform": {
+                "fft_size": self.fft_size,
+                "sample_rate_hz": self.sample_rate_hz,
+                "subcarrier_spacing_hz": self.config.subcarrier_spacing_hz,
+                "active_subcarriers": self.schedule.channel.active_subcarriers,
+                "resource_blocks": self.schedule.channel.resource_blocks,
+                "cyclic_prefix_samples": self.cyclic_prefix_samples,
+                "symbol_samples_including_prefix": self.symbol_samples,
+                "max_channel_delay_samples": self.max_channel_delay_samples,
+                "cyclic_prefix_margin_samples": self.cyclic_prefix_margin_samples,
+                "cyclic_prefix_covers_channel": self.cyclic_prefix_margin_samples >= 0,
+                "received_noise_power_dbm_over_sample_rate": (
+                    self.received_noise_power_dbm_over_sample_rate
+                ),
+                "pilot_subcarrier_indices_per_resource_block": list(
+                    self.config.pilot_subcarrier_indices
+                ),
+                "data_subcarrier_indices_per_resource_block": list(
+                    self.config.data_subcarrier_indices
+                ),
+                "pilot_overhead_fraction": self.pilot_overhead_fraction,
+            },
+            "scheduler": {
+                "policy": "packet_completion_priority_by_median_cqi_one_rb_per_user_per_symbol",
+                "microphones_requested": self.config.microphones,
+                "microphones_scheduled": self.schedule.scheduled_microphones,
+                "microphones_missing_deadline": self.schedule.missed_deadline_microphones,
+                "resource_units_allocated": self.schedule.allocated_resource_units,
+                "resource_units_successful_by_cqi": self.schedule.successful_resource_units,
+                "resource_units_failed_by_cqi": self.schedule.failed_resource_units,
+                "packet_bits_per_microphone": self.schedule.packet_bits_per_microphone,
+                "ideal_resource_units_per_packet": (
+                    self.schedule.resource_units_per_microphone_ideal
+                ),
+                "mcs_distribution": self.schedule.mcs_distribution,
+                "mean_packet_completion_latency_ms": (
+                    self.schedule.mean_packet_completion_latency_ms
+                ),
+                "last_packet_completion_latency_ms": (
+                    self.schedule.last_packet_completion_latency_ms
+                ),
+            },
+            "receiver": {
+                "data_bits_tested": self.data_bits_tested,
+                "data_bit_errors": self.data_bit_errors,
+                "raw_ber_pre_fec": self.raw_ber_pre_fec,
+                "data_symbols_tested": self.data_symbols_tested,
+                "data_symbol_errors": self.data_symbol_errors,
+                "evm_rms": self.evm_rms,
+                "channel_estimation_nmse": self.channel_estimation_nmse,
+                "pilot_estimation_nmse": self.pilot_estimation_nmse,
+                "pilot_resource_elements": self.pilot_resource_elements,
+                "data_resource_elements": self.data_resource_elements,
+            },
+            "channel": self.schedule.channel.summary(),
+            "model_boundaries": [
+                "The model generates and receives sampled complex-baseband OFDM symbols; it does not transmit RF.",
+                "All portables share a perfect frame clock and symbol timing. Carrier-frequency offset, phase noise, timing error, Doppler and sample-clock drift are not yet included.",
+                "Each portable is assigned at most one resource block per OFDM symbol and uses its configured total transmitter power on that block.",
+                "The tapped-delay channel is static over the frame and uses sample-quantized delays.",
+                "The cyclic prefix is removed before FFT. If it is shorter than the channel delay, inter-symbol/inter-carrier distortion appears in the measured channel-estimation error, EVM and BER.",
+                "Known pilot symbols are inserted at the configured pilot subcarriers. The receiver obtains LS estimates Y/P and linearly interpolates between pilot locations.",
+                "The CQI scheduler uses a noisy statistical channel estimate; pilot-derived estimates are measured independently in the data receiver and are not yet fed back into a subsequent frame.",
+                "The selected FEC code rate is used in the scheduler's net payload budget, but a FEC encoder/decoder is not implemented. BER is uncoded and pre-FEC.",
+                "QAM data symbols are independently generated for each resource unit; there is no packet-level CRC, retransmission, HARQ, or audio codec.",
+                "OFDMA resource blocks are orthogonal under the assumed common timing and no-CFO condition. External co-channel interference, receiver blocking, antenna patterns, polarization and RF front-end nonlinearity are not modeled.",
+                "The tapped-delay profile and MCS thresholds are configurable research assumptions, not measured venue data or a standardized WMAS PHY.",
+            ],
+        }
+
+
+def _gray_to_binary(gray_values: np.ndarray) -> np.ndarray:
+    binary = gray_values.astype(np.int64).copy()
+    shifted = binary >> 1
+    while np.any(shifted):
+        binary ^= shifted
+        shifted >>= 1
+    return binary
+
+
+def qam_modulate(bits: np.ndarray, modulation_bits_per_symbol: int) -> np.ndarray:
+    """Square Gray-coded QAM with unit average symbol energy."""
+    values = np.asarray(bits, dtype=np.uint8).reshape(-1)
+    if modulation_bits_per_symbol not in {2, 4, 6, 8}:
+        raise ValueError("square QAM supports 2, 4, 6, or 8 bits per symbol")
+    if values.size % modulation_bits_per_symbol:
+        raise ValueError("bit count must be divisible by modulation bits per symbol")
+    if np.any(values > 1):
+        raise ValueError("bits must contain only zero and one")
+
+    axis_bits = modulation_bits_per_symbol // 2
+    weights = 1 << np.arange(axis_bits - 1, -1, -1, dtype=np.int64)
+    grouped = values.reshape(-1, modulation_bits_per_symbol)
+    i_binary = grouped[:, :axis_bits] @ weights
+    q_binary = grouped[:, axis_bits:] @ weights
+    i_gray = i_binary ^ (i_binary >> 1)
+    q_gray = q_binary ^ (q_binary >> 1)
+    levels = 1 << axis_bits
+    normalization = sqrt(2.0 * ((levels * levels) - 1.0) / 3.0)
+    i_value = (2.0 * i_gray - (levels - 1)) / normalization
+    q_value = (2.0 * q_gray - (levels - 1)) / normalization
+    return i_value + 1j * q_value
+
+
+def qam_demodulate(
+    symbols: np.ndarray, modulation_bits_per_symbol: int
+) -> np.ndarray:
+    """Hard-decision Gray-coded square-QAM demodulator."""
+    values = np.asarray(symbols, dtype=np.complex128).reshape(-1)
+    if modulation_bits_per_symbol not in {2, 4, 6, 8}:
+        raise ValueError("square QAM supports 2, 4, 6, or 8 bits per symbol")
+
+    axis_bits = modulation_bits_per_symbol // 2
+    levels = 1 << axis_bits
+    normalization = sqrt(2.0 * ((levels * levels) - 1.0) / 3.0)
+    amplitude_levels = 2.0 * np.arange(levels) - (levels - 1)
+    i_gray = np.argmin(
+        np.abs(values.real[:, None] * normalization - amplitude_levels[None, :]),
+        axis=1,
+    )
+    q_gray = np.argmin(
+        np.abs(values.imag[:, None] * normalization - amplitude_levels[None, :]),
+        axis=1,
+    )
+    i_binary = _gray_to_binary(i_gray)
+    q_binary = _gray_to_binary(q_gray)
+
+    shifts = np.arange(axis_bits - 1, -1, -1, dtype=np.int64)
+    i_bits = ((i_binary[:, None] >> shifts[None, :]) & 1).astype(np.uint8)
+    q_bits = ((q_binary[:, None] >> shifts[None, :]) & 1).astype(np.uint8)
+    return np.concatenate((i_bits, q_bits), axis=1).reshape(-1)
+
+
+def _interpolate_pilot_channel(
+    pilot_positions: np.ndarray,
+    pilot_estimates: np.ndarray,
+    subcarrier_count: int,
+) -> np.ndarray:
+    all_positions = np.arange(subcarrier_count, dtype=float)
+    real = np.interp(all_positions, pilot_positions, pilot_estimates.real)
+    imag = np.interp(all_positions, pilot_positions, pilot_estimates.imag)
+    return real + 1j * imag
+
+
+def simulate_sampled_ofdma_frame(
+    config: OFDMALinkConfig,
+) -> SampledOFDMResult:
+    """Generate, propagate and receive one synchronized multiuser OFDM uplink frame."""
+    config.validate()
+    schedule = schedule_adaptive_ofdma_frame(config)
+    channel = schedule.channel
+    rng = np.random.default_rng(config.seed + 101)
+
+    fft_size = channel.fft_size
+    sample_rate = channel.sample_rate_hz
+    cp_samples = int(round(config.cyclic_prefix_us * 1e-6 * sample_rate))
+    if cp_samples < 1:
+        raise ValueError("cyclic_prefix_us must span at least one sample")
+    symbol_samples = fft_size + cp_samples
+    tap_delays_samples = np.rint(
+        channel.tap_delays_us * 1e-6 * sample_rate
+    ).astype(int)
+    max_delay_samples = int(np.max(tap_delays_samples))
+    cp_margin = cp_samples - max_delay_samples
+
+    uplink_symbols = len(schedule.resource_grid)
+    frame_samples = uplink_symbols * symbol_samples
+    active_indices = np.arange(
+        -(channel.active_subcarriers // 2),
+        channel.active_subcarriers // 2,
+        dtype=int,
+    )
+    fft_bins = np.mod(active_indices, fft_size)
+    rb_width = config.subcarriers_per_resource_block
+    pilot_positions = np.asarray(config.pilot_subcarrier_indices, dtype=int)
+    data_positions = np.asarray(config.data_subcarrier_indices, dtype=int)
+    mcs_lookup = {profile.name: profile for profile in MCS_PROFILES}
+
+    tx_power_mw = 10.0 ** (config.tx_power_dbm / 10.0)
+    # One RB is active per portable per symbol, so its configured power is
+    # distributed over that RB's 12 tones, including pilot and data tones.
+    tx_scale = fft_size * sqrt(tx_power_mw / rb_width)
+
+    receiver = np.zeros(frame_samples + max_delay_samples, dtype=np.complex128)
+    all_records: list[dict[str, Any]] = []
+
+    for user_index in range(config.microphones):
+        tx_wave = np.zeros(frame_samples, dtype=np.complex128)
+        user_records: list[dict[str, Any]] = []
+
+        for symbol_index in range(uplink_symbols):
+            owned_rbs = [
+                rb_index
+                for rb_index, owner in enumerate(schedule.resource_grid[symbol_index])
+                if owner == user_index + 1
+            ]
+            if not owned_rbs:
+                continue
+            if len(owned_rbs) > 1:
+                raise ArithmeticError(
+                    "Scheduler assigned more than one RB to a portable in one OFDM symbol"
+                )
+
+            frequency_grid = np.zeros(fft_size, dtype=np.complex128)
+            rb_index = owned_rbs[0]
+            mcs_name = schedule.mcs_grid[symbol_index][rb_index]
+            if not mcs_name:
+                raise ArithmeticError("Allocated resource block has no MCS")
+            profile = mcs_lookup[mcs_name]
+            modulation_bits = profile.modulation_bits_per_symbol
+
+            global_subcarrier_indices = (
+                rb_index * rb_width + np.arange(rb_width, dtype=int)
+            )
+            rb_bins = fft_bins[global_subcarrier_indices]
+            pilot_values = rng.choice(
+                np.asarray([-1.0, 1.0]), size=pilot_positions.size
+            ).astype(np.complex128)
+            bit_count = data_positions.size * modulation_bits
+            bits = rng.integers(0, 2, size=bit_count, dtype=np.uint8)
+            data_symbols = qam_modulate(bits, modulation_bits)
+
+            pilot_bins = rb_bins[pilot_positions]
+            data_bins = rb_bins[data_positions]
+            frequency_grid[pilot_bins] = tx_scale * pilot_values
+            frequency_grid[data_bins] = tx_scale * data_symbols
+
+            time_symbol = np.fft.ifft(frequency_grid)
+            with_prefix = np.concatenate((time_symbol[-cp_samples:], time_symbol))
+            start = symbol_index * symbol_samples
+            tx_wave[start : start + symbol_samples] = with_prefix
+
+            user_records.append(
+                {
+                    "user_index": user_index,
+                    "symbol_index": symbol_index,
+                    "resource_block": rb_index,
+                    "mcs": mcs_name,
+                    "modulation_bits": modulation_bits,
+                    "global_subcarrier_indices": global_subcarrier_indices,
+                    "pilot_bins": pilot_bins,
+                    "data_bins": data_bins,
+                    "pilot_values": pilot_values,
+                    "bits": bits,
+                    "data_symbols": data_symbols,
+                }
+            )
+
+        if not user_records:
+            continue
+        all_records.extend(user_records)
+
+        path_gain_db = channel.received_power_dbm[user_index] - config.tx_power_dbm
+        path_gain_amplitude = 10.0 ** (path_gain_db / 20.0)
+        for tap, delay in zip(
+            channel.channel_taps[user_index], tap_delays_samples, strict=True
+        ):
+            receiver[delay : delay + frame_samples] += (
+                path_gain_amplitude * tap * tx_wave
+            )
+
+    # Complex white receiver noise is integrated over the sampled baseband rate.
+    noise_power_dbm = thermal_noise_dbm(sample_rate, config.receiver_noise_figure_db)
+    noise_variance_mw = 10.0 ** (noise_power_dbm / 10.0)
+    noise = (
+        rng.normal(size=receiver.size) + 1j * rng.normal(size=receiver.size)
+    ) * sqrt(noise_variance_mw / 2.0)
+    receiver += noise
+
+    data_bits_tested = 0
+    data_bit_errors = 0
+    data_symbols_tested = 0
+    data_symbol_errors = 0
+    pilot_resource_elements = 0
+    data_resource_elements = 0
+    evm_error_energy = 0.0
+    evm_reference_energy = 0.0
+    channel_error_energy = 0.0
+    channel_reference_energy = 0.0
+    pilot_error_energy = 0.0
+    pilot_reference_energy = 0.0
+    user_bit_counts = np.zeros(config.microphones, dtype=np.int64)
+    user_bit_errors = np.zeros(config.microphones, dtype=np.int64)
+    user_symbol_counts = np.zeros(config.microphones, dtype=np.int64)
+    user_symbol_errors = np.zeros(config.microphones, dtype=np.int64)
+    user_evm_errors = np.zeros(config.microphones, dtype=float)
+    user_evm_references = np.zeros(config.microphones, dtype=float)
+    block_rows: list[dict[str, Any]] = []
+
+    for record in all_records:
+        user = int(record["user_index"])
+        symbol_index = int(record["symbol_index"])
+        rb_index = int(record["resource_block"])
+        start = symbol_index * symbol_samples + cp_samples
+        received_symbol = receiver[start : start + fft_size]
+        received_fft = np.fft.fft(received_symbol)
+        normalized_fft = received_fft / tx_scale
+
+        pilot_ls = normalized_fft[record["pilot_bins"]] / record["pilot_values"]
+        h_estimated = _interpolate_pilot_channel(
+            pilot_positions,
+            pilot_ls,
+            rb_width,
+        )
+        global_indices = record["global_subcarrier_indices"]
+        path_gain_amplitude = 10.0 ** (
+            (
+                channel.received_power_dbm[user] - config.tx_power_dbm
+            ) / 20.0
+        )
+        h_true = path_gain_amplitude * channel.channel_response[user, global_indices]
+        h_estimated_data = h_estimated[data_positions]
+        h_true_data = h_true[data_positions]
+
+        channel_error_energy += float(
+            np.sum(np.abs(h_estimated_data - h_true_data) ** 2)
+        )
+        channel_reference_energy += float(np.sum(np.abs(h_true_data) ** 2))
+        pilot_true = h_true[pilot_positions]
+        pilot_error_energy += float(np.sum(np.abs(pilot_ls - pilot_true) ** 2))
+        pilot_reference_energy += float(np.sum(np.abs(pilot_true) ** 2))
+
+        safe_channel = np.where(
+            np.abs(h_estimated_data) > 1e-12,
+            h_estimated_data,
+            1e-12 + 0.0j,
+        )
+        equalized = normalized_fft[record["data_bins"]] / safe_channel
+        decoded_bits = qam_demodulate(
+            equalized,
+            int(record["modulation_bits"]),
+        )
+        transmitted_bits = record["bits"]
+        errors = int(np.count_nonzero(decoded_bits != transmitted_bits))
+        bits_count = int(transmitted_bits.size)
+        symbol_bit_errors = np.any(
+            decoded_bits.reshape(-1, int(record["modulation_bits"]))
+            != transmitted_bits.reshape(-1, int(record["modulation_bits"])),
+            axis=1,
+        )
+        symbol_errors = int(np.count_nonzero(symbol_bit_errors))
+        evm_delta = equalized - record["data_symbols"]
+        evm_energy = float(np.sum(np.abs(evm_delta) ** 2))
+        reference_energy = float(np.sum(np.abs(record["data_symbols"]) ** 2))
+
+        data_bits_tested += bits_count
+        data_bit_errors += errors
+        data_symbols_tested += int(record["data_symbols"].size)
+        data_symbol_errors += symbol_errors
+        pilot_resource_elements += len(pilot_positions)
+        data_resource_elements += len(data_positions)
+        evm_error_energy += evm_energy
+        evm_reference_energy += reference_energy
+        user_bit_counts[user] += bits_count
+        user_bit_errors[user] += errors
+        user_symbol_counts[user] += int(record["data_symbols"].size)
+        user_symbol_errors[user] += symbol_errors
+        user_evm_errors[user] += evm_energy
+        user_evm_references[user] += reference_energy
+
+        block_rows.append(
+            {
+                "microphone_id": user + 1,
+                "ofdm_symbol": symbol_index + 1,
+                "resource_block": rb_index + 1,
+                "mcs": record["mcs"],
+                "true_cqi_snr_db": float(
+                    channel.true_snr_by_resource_block_db[user, rb_index]
+                ),
+                "pilot_channel_estimation_nmse": float(
+                    np.sum(np.abs(pilot_ls - pilot_true) ** 2)
+                    / max(np.sum(np.abs(pilot_true) ** 2), 1e-30)
+                ),
+                "data_channel_estimation_nmse": float(
+                    np.sum(np.abs(h_estimated_data - h_true_data) ** 2)
+                    / max(np.sum(np.abs(h_true_data) ** 2), 1e-30)
+                ),
+                "raw_data_bits": bits_count,
+                "raw_bit_errors_pre_fec": errors,
+                "data_symbol_errors": symbol_errors,
+                "evm_rms": sqrt(evm_energy / max(reference_energy, 1e-30)),
+            }
+        )
+
+    users: list[dict[str, Any]] = []
+    for user_index, schedule_row in enumerate(schedule.users):
+        count = int(user_bit_counts[user_index])
+        errors = int(user_bit_errors[user_index])
+        evm = sqrt(
+            user_evm_errors[user_index] / max(user_evm_references[user_index], 1e-30)
+        )
+        users.append(
+            {
+                "microphone_id": user_index + 1,
+                "packet_complete": schedule_row["packet_complete"],
+                "completion_latency_ms": schedule_row["completion_latency_ms"],
+                "resource_units_allocated": schedule_row["resource_units_allocated"],
+                "data_bits_tested": count,
+                "data_bit_errors_pre_fec": errors,
+                "raw_ber_pre_fec": errors / count if count else 0.0,
+                "data_symbols_tested": int(user_symbol_counts[user_index]),
+                "data_symbol_errors": int(user_symbol_errors[user_index]),
+                "evm_rms": evm if count else 0.0,
+            }
+        )
+
+    total_elements = pilot_resource_elements + data_resource_elements
+    pilot_fraction = pilot_resource_elements / total_elements if total_elements else 0.0
+    return SampledOFDMResult(
+        config=config,
+        schedule=schedule,
+        fft_size=fft_size,
+        sample_rate_hz=sample_rate,
+        cyclic_prefix_samples=cp_samples,
+        symbol_samples=symbol_samples,
+        max_channel_delay_samples=max_delay_samples,
+        cyclic_prefix_margin_samples=cp_margin,
+        received_noise_power_dbm_over_sample_rate=float(noise_power_dbm),
+        data_bits_tested=data_bits_tested,
+        data_bit_errors=data_bit_errors,
+        raw_ber_pre_fec=data_bit_errors / data_bits_tested if data_bits_tested else 0.0,
+        data_symbols_tested=data_symbols_tested,
+        data_symbol_errors=data_symbol_errors,
+        evm_rms=(
+            sqrt(evm_error_energy / max(evm_reference_energy, 1e-30))
+            if data_symbols_tested else 0.0
+        ),
+        pilot_resource_elements=pilot_resource_elements,
+        data_resource_elements=data_resource_elements,
+        pilot_overhead_fraction=pilot_fraction,
+        channel_estimation_nmse=channel_error_energy / max(channel_reference_energy, 1e-30),
+        pilot_estimation_nmse=pilot_error_energy / max(pilot_reference_energy, 1e-30),
+        per_user=users,
+        resource_block_estimates=block_rows,
+    )
