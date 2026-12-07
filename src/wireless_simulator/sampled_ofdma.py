@@ -602,8 +602,11 @@ def simulate_sampled_ofdma_frame(
                 "packet_delivered": packet_delivered,
                 "packet_payload_bits": int(context["payload_bit_count"]),
                 "packet_bits_with_crc": int(context["packet_bits"].size),
+                "fec_termination_bits": FEC_TAIL_BITS,
                 "fec_effective_code_rate": (
-                    int(context["packet_bits"].size) / int(context["coded_bit_count"])
+                    (
+                        int(context["packet_bits"].size) + FEC_TAIL_BITS
+                    ) / int(context["coded_bit_count"])
                     if scheduler_complete and int(context["coded_bit_count"]) else None
                 ),
                 "fec_decoded_bits": decoded_count,
