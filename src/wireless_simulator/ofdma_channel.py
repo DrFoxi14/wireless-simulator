@@ -221,7 +221,7 @@ class OFDMAChannelRealization:
             ).tolist(),
             "model_boundaries": [
                 "Receiver sites are placed on a deterministic grid. Each microphone is associated with the site having the highest median estimated resource-block SNR, including configured CQI estimation error.",
-                "This is best-site selection, not coherent maximal-ratio combining, soft-information combining, or packet-level multi-site decoding.",
+                "This channel object exposes a primary site for CQI-aware scheduling. The sampled waveform receiver separately decodes packet copies at all sites and performs CRC-based packet selection; it does not coherently combine RF signals or LLRs.",
                 "Path loss uses a log-distance model referenced to free-space Friis loss at one metre.",
                 "The tapped-delay-line profile is an assumed exponential power-delay profile, not a measured room impulse response.",
                 "Maximum path delay and coherence bandwidth are related by the approximate Bc = 1/tau_max rule.",
