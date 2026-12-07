@@ -151,6 +151,77 @@ def convolutional_encode_rate_matched(
     return punctured, mask, coded_length
 
 
+def viterbi_decode_rate_matched_soft(
+    received_llrs: np.ndarray,
+    packet_bit_count: int,
+    puncture_mask: np.ndarray,
+) -> np.ndarray:
+    """Soft-input Viterbi decoder using LLR=log(P(bit=0)/P(bit=1))."""
+    llrs = np.asarray(received_llrs, dtype=np.float64).reshape(-1)
+    if not np.all(np.isfinite(llrs)):
+        raise ValueError("received LLRs must be finite")
+    if packet_bit_count < 1:
+        raise ValueError("packet_bit_count must be >= 1")
+
+    steps = packet_bit_count + FEC_TAIL_BITS
+    mask = np.asarray(puncture_mask, dtype=bool)
+    if mask.shape != (steps, 2):
+        raise ValueError("puncture_mask has an invalid shape")
+    if np.any(np.sum(mask, axis=1) == 0):
+        raise ValueError("each trellis step must retain at least one coded bit")
+    if int(np.count_nonzero(mask)) != llrs.size:
+        raise ValueError("received LLR count does not match the puncture mask")
+
+    metrics = np.full(_STATE_COUNT, np.inf, dtype=np.float64)
+    metrics[0] = 0.0
+    trace_previous = np.full((steps, _STATE_COUNT), -1, dtype=np.int16)
+    trace_input = np.zeros((steps, _STATE_COUNT), dtype=np.uint8)
+    observed_index = 0
+
+    for step in range(steps):
+        retained = np.flatnonzero(mask[step])
+        observed_step = llrs[observed_index : observed_index + retained.size]
+        observed_index += retained.size
+        cost_for_zero = np.logaddexp(0.0, -observed_step)
+        cost_for_one = np.logaddexp(0.0, observed_step)
+        next_metrics = np.full(_STATE_COUNT, np.inf, dtype=np.float64)
+
+        for previous_state in range(_STATE_COUNT):
+            base_metric = float(metrics[previous_state])
+            if not np.isfinite(base_metric):
+                continue
+            for input_bit in (0, 1):
+                next_state = int(_NEXT_STATE[previous_state, input_bit])
+                expected = _OUTPUT_BITS[previous_state, input_bit, retained]
+                branch_cost = float(
+                    np.sum(np.where(expected == 0, cost_for_zero, cost_for_one))
+                )
+                candidate = base_metric + branch_cost
+                if candidate < next_metrics[next_state]:
+                    next_metrics[next_state] = candidate
+                    trace_previous[step, next_state] = previous_state
+                    trace_input[step, next_state] = input_bit
+
+        finite = np.isfinite(next_metrics)
+        next_metrics[finite] -= np.min(next_metrics[finite])
+        metrics = next_metrics
+
+    if not np.isfinite(metrics[0]):
+        raise ArithmeticError("Soft Viterbi decoder could not reach the terminated state")
+
+    decoded = np.zeros(steps, dtype=np.uint8)
+    state = 0
+    for step in range(steps - 1, -1, -1):
+        previous_state = int(trace_previous[step, state])
+        if previous_state < 0:
+            raise ArithmeticError("Soft Viterbi traceback encountered an unreachable state")
+        decoded[step] = trace_input[step, state]
+        state = previous_state
+    if state != 0:
+        raise ArithmeticError("Soft Viterbi traceback did not return to the initial state")
+    return decoded[:packet_bit_count]
+
+
 def viterbi_decode_rate_matched(
     received_bits: np.ndarray,
     packet_bit_count: int,
