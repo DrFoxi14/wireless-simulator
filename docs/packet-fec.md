@@ -15,7 +15,7 @@ The sampled waveform uses a constraint-length-7 convolutional mother code with r
 
 A deterministic rate-matching mask punctures the mother-code output to fit the exact coded-bit capacity of each microphone's allocated OFDMA resource elements. At least one output bit is retained at every trellis step; additional output bits are spread across the packet. Any resource-element capacity left after the terminated codeword is filled with known zero bits. An incomplete packet transmits a mother-code prefix and is not passed to the packet decoder.
 
-The receiver reconstructs each microphone's coded-bit stream, computes max-log bit log-likelihood ratios (LLRs) from the equalized QAM symbols and per-symbol noise variance, applies soft-decision Viterbi decoding with the same puncturing mask, and validates the CRC. The model separately reports:
+The receiver reconstructs each microphone's coded-bit stream, computes max-log bit log-likelihood ratios (LLRs) from the equalized QAM symbols and per-symbol noise variance, applies soft-decision Viterbi decoding with the same puncturing mask, and validates the CRC. When multiple receiver sites are configured, this entire chain runs independently at each site; the receiver delivers the packet if at least one site's CRC passes, and selects one passing copy for the packet-level metrics. The model separately reports:
 - coded-bit errors before FEC;
 - decoded packet-bit errors after Viterbi;
 - number of scheduler-complete packets;
