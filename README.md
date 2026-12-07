@@ -75,6 +75,9 @@ The OFDMA reference numerology is configurable: 15 kHz subcarrier spacing, 4.7 Î
 
 See [docs/capacity-planning.md](docs/capacity-planning.md) for formulas, per-carrier limits, model boundaries, and technical references.
 
+The current sampled-waveform reference run (seed 20261207) schedules 44 complete 5 ms microphone packets in 6 MHz and 58 in 8 MHz after explicit pilot overhead. Its measured uncoded/pre-FEC BER is 0.000447 and 0.001026 respectively. These are outputs of the configured statistical channel and synchronized OFDM baseband model, not guaranteed radio performance. The run's JSON/CSV outputs are available in the [GitHub Actions artifact](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47861296853).
+
+
 ## Existing shared-channel experiments
 
 ~~~bash
