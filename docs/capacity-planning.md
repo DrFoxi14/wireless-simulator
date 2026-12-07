@@ -178,3 +178,61 @@ Next implementation stages:
 - Sennheiser Spectera system overview: https://www.sennheiser.com/en-us/product-families/spectera
 
 The references describe the regulatory/technical context and commercially available WMAS direction. They do not validate this project's model.
+
+
+## OFDMA time-frequency grid
+
+The separate command `wireless-ofdma-grid` turns the OFDMA capacity idea into an explicit two-dimensional allocation grid. This follows the OFDMA access principle described in ETSI TR 103 450: a portable receives a subset of OFDM subcarriers. ETSI also warns that assigning very few subcarriers can reduce frequency diversity, and that channel-aware allocation or frequency hopping improves robustness but increases system complexity.
+
+The current reference numerology is deliberately configurable, not a standardized WMAS waveform:
+
+- 15 kHz subcarrier spacing;
+- 4.7 μs cyclic prefix;
+- 12 active subcarriers per resource block;
+- 10% edge spectrum guard;
+- one 5 ms audio packet frame;
+- 80% uplink share with a 20 μs TDD switching guard;
+- 20% aggregate pilot/control/PHY overhead and 20% engineering reserve;
+- 16-QAM abstraction (4 bits per resource element) and 3/4 FEC rate.
+
+A resource unit is one resource block in one OFDM symbol. The scheduler calculates:
+1. complete OFDM symbols that fit in the frame;
+2. uplink symbols after the TDD split and switching guard;
+3. usable subcarriers and complete 12-subcarrier resource blocks;
+4. resource units after PHY overhead and reserve;
+5. the number of resource units needed by one microphone packet;
+6. a deterministic, round-robin time-frequency grid with per-microphone packet completion and missed-deadline counts.
+
+Run the reference scenarios:
+
+```bash
+wireless-ofdma-grid --config configs/ofdma_1000_6mhz.json --out results/ofdma_6mhz/grid.json
+wireless-ofdma-grid --config configs/ofdma_1000_8mhz.json --out results/ofdma_8mhz/grid.json
+```
+
+With the supplied assumptions, the detailed grid scheduler gives:
+
+| OFDMA resource-grid result | 6 MHz | 8 MHz |
+|---|---:|---:|
+| Total OFDM symbols per 5 ms frame | 70 | 70 |
+| Uplink OFDM symbols after TDD guard | 55 | 55 |
+| Active resource blocks | 30 | 40 |
+| Raw uplink resource units | 1,650 | 2,200 |
+| Usable units after PHY overhead and reserve | 1,056 | 1,408 |
+| Units required per microphone packet | 18 | 18 |
+| Microphones scheduled per carrier | 58 | 78 |
+| Nominal carriers for 1,000 microphones | 18 | 13 |
+
+This table is **not directly interchangeable** with the simple OFDMA rate-budget result earlier in the document. The grid scheduler now includes 15 kHz OFDM numerology, cyclic prefix, edge guards, whole resource-block-symbol allocations and a TDD switching guard. It still assumes a fixed MCS and does not model frequency-selective fading, channel estimation, CQI feedback, frequency hopping, actual pilots, retransmissions, or waveform-level BER/PER.
+
+The resource grid spreads each microphone's resource units across time and frequency for deterministic interleaving. It does not adapt allocations to the best subcarriers. That is an intentional next research gap, not an implied capability.
+
+## What the industry evidence says about the model boundary
+
+ETSI TR 103 450 is a System Reference Document, not a complete air-interface standard for this project. It describes WMAS as a wideband multi-channel audio system where one base manages multiple portables and all audio links share one physical wideband RF channel. It gives examples of 6 MHz in the US and 8 MHz in Europe, with a stated maximum bandwidth of 20 MHz in the described regulatory context. The report notes that TDMA/TDD can avoid simultaneous emissions from the portables, while OFDMA assigns subsets of subcarriers and creates a need for channel-aware allocation or frequency hopping to preserve frequency diversity. ETSI EN 300 422-1 contains relevant equipment requirements, but the report does not define one mandatory OFDM numerology for our scheduler.
+
+For Romania, ANCOM's RO-IR MICRO Edition 5/2025 lists the relevant PMSE radio-interface ranges and notes that 574–582 MHz within the broader 470–694 MHz television range is license-based. The full nominal tuning span must not be treated as clean, contiguous or available at a particular event. The eventual simulator needs a measured venue-specific frequency plan and a selectable regulatory profile.
+
+Commercial reference: Sennheiser states that Spectera operates in 6 MHz or 8 MHz TV-channel widths depending on region, and its technical paper describes up to 64 combined microphone/IEM audio links in a 6 or 8 MHz channel. That figure is product-specific and use-case dependent; it is not directly comparable to our encoded 96 kbit/s-per-microphone planning point. It is nevertheless an important reality check against interpreting the 78-link 8 MHz grid estimate as a proven deployment result.
+
+The next engineering stage is channel-aware OFDMA resource mapping with an explicit frequency-selective indoor channel and CQI feedback, followed by an equivalent sampled-waveform implementation. A fair final comparison must evaluate TDMA and OFDMA with the same power limits, propagation, channel quality, packet deadlines and audio-quality target.
