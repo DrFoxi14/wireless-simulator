@@ -46,18 +46,27 @@
 - Keep stale CQI for resource blocks not observed in the previous frame and track feedback age.
 - Evolve diffuse multipath taps across frames using a correlated complex AR(1) block-fading model.
 - Prioritize service age before CQI so the same high-SNR microphones do not win every frame.
-- Track per-frame packet deadlines, unique users served, per-user service counts and Jain fairness.
+- Track scheduler-complete packets separately from CRC-verified packet delivery.
+- Use CRC-verified delivery for per-user service age, service counts and Jain fairness.
 - Run 1,000-microphone multi-frame 6 MHz and 8 MHz reference studies in CI.
 - Residual CFO, phase noise, Doppler, feedback delay as an RF timing mechanism, retransmission and queueing remain next.
 - Add time-varying frequency-selective fading, packet error and outage curves at 32, 64, 128, 256, 500 and 1,000 devices.
 
-## v0.7 — Audio transport and quality
+## v0.7 — Packet integrity and basic FEC (implemented, limited)
 
-- Packetization, audio codec integration, FEC encoder/decoder and interleaving.
+- CRC-16/CCITT-FALSE packet generation and receiver validation.
+- K=7 rate-1/2 convolutional mother code with deterministic puncturing/rate matching.
+- Hard-decision Viterbi decoding and separate scheduler-completion versus CRC-verified delivery metrics.
+- Multi-frame fairness based on decoded, CRC-verified packets.
+- Project-defined coding mask; no claim of standardized WMAS coding or product-grade BLER.
+
+## v0.8 — Audio transport and quality
+
+- Audio codec integration and interleaving.
 - Jitter buffers, packet erasures, retransmissions, and end-to-end latency accounting.
 - Per-channel audio quality metrics and synchronized multichannel playback analysis.
 
-## v0.8 — Distributed radio and hardware-in-the-loop
+## v0.9 — Distributed radio and hardware-in-the-loop
 
 - Multiple coordinated base stations/carriers and spatial reuse.
 - AP fronthaul bandwidth, synchronization, jitter and loss model.
