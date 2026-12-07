@@ -2,7 +2,7 @@
 
 One synchronized uplink frame is generated with IFFT/CP, passed through the
 quantized tapped-delay channels, then processed with CP removal, FFT, pilot
-channel estimation, equalization, QAM demodulation, Viterbi decoding and CRC.
+channel estimation, equalization, QAM LLR generation, soft Viterbi decoding and CRC.
 Both pre-FEC BER and CRC-verified packet delivery are reported.
 """
 
