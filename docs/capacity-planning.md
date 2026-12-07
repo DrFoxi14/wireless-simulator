@@ -373,3 +373,35 @@ Each run writes `summary.json`, `users.csv`, `resource_block_estimates.csv` and 
 **Important boundary:** the CQI scheduler uses a noisy statistical channel estimate. Pilot-derived channel estimates are measured independently in the sampled receiver and compared with the true channel, but are not yet fed back into a subsequent scheduling frame. Portables are perfectly synchronized; residual CFO, phase noise, timing misalignment, Doppler, feedback delay, antenna effects, external co-channel signals, receiver blocking, PA/ADC effects and audio codec quality are not modeled. This is a research PHY prototype, not a compliant WMAS implementation or hardware-validation result.
 
 The receiver follows the conventional OFDM channel-estimation approach: least-squares estimates at known pilot resource elements and interpolation across the resource block. See [IIT Madras OFDM notes](https://www.ee.iitm.ac.in/uday/notes/wsd/ofdm.html) and [MathWorks OFDM channel-estimation documentation](https://www.mathworks.com/help/comm/ug/ofdm-channel-estimation.html).
+
+
+## Multi-frame pilot-CQI feedback and service-age fairness
+
+The single-frame OFDMA experiment now has a multi-frame controller, exposed as `wireless-ofdma-loop`. The control loop closes the measurement-to-scheduler path:
+
+1. The first frame uses the initial statistical per-user/per-resource-block CQI estimate.
+2. The sampled OFDM receiver demodulates the scheduled data and estimates the complex channel at the explicit pilot resource elements.
+3. For each user/resource-block pair that was actually scheduled, the receiver converts the interpolated pilot channel estimate into a measured CQI/SNR estimate.
+4. That pilot-derived CQI is fed to the scheduler one frame later.
+5. User/resource-block pairs not measured in a frame keep their previous CQI estimate; their feedback-age counter increases until a later pilot observation refreshes it.
+6. Between frames, diffuse multipath taps evolve through a correlated complex AR(1) process. User positions, path loss, shadowing and the delay profile remain fixed for this experiment.
+
+The scheduling policy also changes from a single-frame link-quality ranking to **service-age first, then CQI**. A microphone that did not complete its previous frame's packet gains service age and moves ahead of microphones recently served. Median CQI still breaks ties. The tie-breaker and data/noise random seeds vary reproducibly from frame to frame.
+
+Run the 1,000-microphone fairness studies:
+
+```bash
+wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 23 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
+wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 --temporal-correlation 0.95 --out results/ofdma-loop-8mhz
+```
+
+The controller writes:
+- `summary.json`: total completed packets, number of unique microphones served, Jain fairness index, maximum final service age, pilot feedback update count and per-frame results;
+- `frames.csv`: completed/missed packets, pilot-CQI updates, stale CQI count/age, BER, EVM and channel-estimation NMSE for each frame;
+- `users.csv`: completed packets, final service age, final median CQI and feedback age per microphone.
+
+The controller **does not retransmit missed packets**. Each 5 ms audio packet has a hard deadline; a miss is counted as a dropped packet, and service age is only a scheduling priority for the next new packet. This is not an ARQ protocol or a jitter buffer. It demonstrates how a scheduler can rotate service among microphones over time while accounting for delayed, partial pilot feedback.
+
+The AR(1) correlation parameter controls how quickly diffuse taps change from frame to frame. A value near 1 means slow channel variation; a lower value means faster fading. It is a block-fading model, not a Doppler/oscillator/continuous-motion implementation. The controller still assumes perfect frame timing, no residual CFO/phase noise, no external co-channel interference, no receiver blocking and no FEC decoder. The reported BER remains uncoded/pre-FEC.
+
+A fair production scheduler will eventually need more than service age: per-session weights, queue occupancy, audio priority, retransmission policy, explicit latency budgets and channel-quality uncertainty should be included. This experiment provides a measurable baseline for CQI feedback age and starvation avoidance; it is not a production protocol.
