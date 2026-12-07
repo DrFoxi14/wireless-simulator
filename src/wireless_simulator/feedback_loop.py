@@ -26,6 +26,7 @@ class OFDMAFeedbackLoopResult:
     frames: list[dict[str, Any]]
     per_user: list[dict[str, int | float]]
     total_completed_packets: int
+    total_scheduler_completed_packets: int
     unique_users_served: int
     jain_fairness_index: float
     maximum_final_service_age_frames: int
@@ -39,10 +40,12 @@ class OFDMAFeedbackLoopResult:
             "frame_count": self.frame_count,
             "temporal_correlation": self.temporal_correlation,
             "packet_completion_semantics": (
-                "scheduler-level resource completion after CQI threshold acceptance; "
-                "not CRC-verified or FEC-decoded audio delivery"
+                "packet is counted as delivered only after sampled OFDM demodulation, "
+                "hard-decision Viterbi decoding, and CRC-16 verification"
             ),
             "total_completed_packets": self.total_completed_packets,
+            "total_crc_verified_packets": self.total_completed_packets,
+            "total_scheduler_completed_packets": self.total_scheduler_completed_packets,
             "unique_users_served": self.unique_users_served,
             "jain_fairness_index": self.jain_fairness_index,
             "maximum_final_service_age_frames": self.maximum_final_service_age_frames,
@@ -56,8 +59,8 @@ class OFDMAFeedbackLoopResult:
                 "The next frame uses the previous pilot-derived CQI, so feedback is delayed by one frame.",
                 "The channel evolves as a correlated complex AR(1) process on diffuse multipath taps; geometry, path loss, shadowing and delay profile remain fixed.",
                 "Service age counts consecutive frames in which a microphone did not complete its current packet. It is a fairness priority, not a retransmission queue.",
-                "Packet completion means the scheduler assigned enough resource units and accepted them at its CQI threshold; sampled raw BER is reported separately and there is no CRC/FEC decoder to verify audio-packet delivery.",
-                "A packet that misses its 5 ms frame deadline is counted as missed; it is not carried into the next frame.",
+                "A scheduler-complete packet is counted as delivered only if the sampled receiver Viterbi-decodes the packet and its CRC-16 passes.",
+                "Scheduler completion and CRC-verified delivery are reported separately; a packet that misses its 5 ms frame deadline or fails its CRC is not carried into the next frame.",
                 "The scheduler prioritizes greater service age before median CQI, then uses a seeded tie-breaker.",
                 "The model still assumes perfect frame timing, no residual CFO/phase noise, no Doppler beyond block fading, and no external co-channel interference.",
             ],
@@ -92,6 +95,7 @@ def run_ofdma_feedback_loop(
 
     frame_rows: list[dict[str, Any]] = []
     total_feedback_updates = 0
+    total_scheduler_completed_packets = 0
     previous_channel: OFDMAChannelRealization | None = None
 
     for frame_index in range(frame_count):
@@ -112,11 +116,16 @@ def run_ofdma_feedback_loop(
             frame_index=frame_index,
         )
 
+        scheduler_completed_mask = np.asarray(
+            [bool(user["scheduler_packet_complete"]) for user in result.per_user],
+            dtype=bool,
+        )
         completed_mask = np.asarray(
-            [bool(user["packet_complete"]) for user in result.schedule.users],
+            [bool(user["packet_delivered"]) for user in result.per_user],
             dtype=bool,
         )
         completed_counts += completed_mask.astype(np.int64)
+        total_scheduler_completed_packets += int(np.count_nonzero(scheduler_completed_mask))
         service_age = np.where(completed_mask, 0, service_age + 1)
 
         pilot_feedback = result.pilot_cqi_snr_db_by_user_rb
@@ -131,7 +140,16 @@ def run_ofdma_feedback_loop(
                 "frame_index": frame_index + 1,
                 "microphones_requested": config.microphones,
                 "microphones_completed": int(np.count_nonzero(completed_mask)),
-                "missed_deadlines": int(config.microphones - np.count_nonzero(completed_mask)),
+                "microphones_scheduler_completed": int(np.count_nonzero(scheduler_completed_mask)),
+                "crc_packets_tested": result.crc_packets_tested,
+                "crc_packets_passed": result.crc_packets_passed,
+                "crc_packet_success_rate": result.crc_packet_success_rate,
+                "fec_ber_after_viterbi": (
+                    result.fec_bit_errors / result.fec_decoded_bits
+                    if result.fec_decoded_bits else 0.0
+                ),
+                "missed_deadlines": int(config.microphones - np.count_nonzero(scheduler_completed_mask)),
+                "packet_delivery_misses": int(config.microphones - np.count_nonzero(completed_mask)),
                 "mean_service_age_before_scheduling": float(
                     np.mean(service_age_before)
                 ),
@@ -169,6 +187,7 @@ def run_ofdma_feedback_loop(
         frames=frame_rows,
         per_user=per_user,
         total_completed_packets=int(np.sum(completed_counts)),
+        total_scheduler_completed_packets=total_scheduler_completed_packets,
         unique_users_served=int(np.count_nonzero(completed_counts)),
         jain_fairness_index=_jain_index(completed_counts),
         maximum_final_service_age_frames=int(np.max(service_age)),
