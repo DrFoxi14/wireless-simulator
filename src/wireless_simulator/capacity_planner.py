@@ -148,18 +148,15 @@ def evaluate_capacity(config: CapacityConfig) -> CapacityResult:
         * (1.0 - config.phy_overhead_fraction)
         * (1.0 - config.capacity_reserve_fraction)
     )
-    shared_payload_capacity = (
-        config.channel_bandwidth_hz
-        * spectral_efficiency
-        * config.uplink_time_fraction
-    )
-    fdma_payload_capacity = config.channel_bandwidth_hz * spectral_efficiency
+    radio_payload_capacity = config.channel_bandwidth_hz * spectral_efficiency
+    shared_payload_capacity = radio_payload_capacity * config.uplink_time_fraction
+    fdma_payload_capacity = radio_payload_capacity
 
     ofdma_users = int(floor(shared_payload_capacity / per_user_rate))
     guard_fraction_per_user = (
         config.tdma_guard_us_per_packet * 1e-6 / packet_interval_s
     )
-    tdma_denominator = per_user_rate + shared_payload_capacity * guard_fraction_per_user
+    tdma_denominator = per_user_rate + radio_payload_capacity * guard_fraction_per_user
     tdma_users = (
         int(floor(shared_payload_capacity / tdma_denominator))
         if tdma_denominator > 0
@@ -182,13 +179,12 @@ def evaluate_capacity(config: CapacityConfig) -> CapacityResult:
     required_ofdma_bandwidth = aggregate_demand / (
         spectral_efficiency * config.uplink_time_fraction
     )
-    if tdma_guard_load >= 1.0:
+    available_tdma_fraction = config.uplink_time_fraction - tdma_guard_load
+    if available_tdma_fraction <= 0.0:
         required_tdma_bandwidth = None
     else:
         required_tdma_bandwidth = aggregate_demand / (
-            spectral_efficiency
-            * config.uplink_time_fraction
-            * (1.0 - tdma_guard_load)
+            spectral_efficiency * available_tdma_fraction
         )
     cdma_interference_bandwidth = (
         max(0, config.microphones - 1)
