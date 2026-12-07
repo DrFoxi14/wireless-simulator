@@ -20,10 +20,10 @@ _STATE_COUNT = 1 << _MEMORY
 
 
 def _validate_bits(bits: np.ndarray) -> np.ndarray:
-    values = np.asarray(bits, dtype=np.uint8).reshape(-1)
-    if np.any(values > 1):
+    raw_values = np.asarray(bits).reshape(-1)
+    if not np.all((raw_values == 0) | (raw_values == 1)):
         raise ValueError("bits must contain only zero and one")
-    return values
+    return raw_values.astype(np.uint8, copy=False)
 
 
 def crc16_ccitt_false(payload_bits: np.ndarray) -> int:
