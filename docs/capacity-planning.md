@@ -71,10 +71,17 @@ It assumes equal received powers and an interference-limited single cell. It is 
 
 ## Reproducible 1,000-microphone reference case
 
-Run:
+Run the 6 MHz comparison case:
 
 ```bash
 wireless-capacity --config configs/wmas_1000_6mhz.json --out results/wmas_1000_6mhz/summary.json
+```
+
+For the European 8 MHz channel-width reference, run:
+
+```bash
+wireless-capacity --config configs/wmas_1000_8mhz.json --out results/wmas_1000_8mhz/summary.json
+wireless-tdma-frame --config configs/wmas_1000_8mhz.json --out results/wmas_1000_8mhz/tdma-frame.json
 ```
 
 The supplied configuration is an **illustrative planning point**, not a claim about a commercial codec or a selected radio MCS:
@@ -98,12 +105,12 @@ Changing the codec bitrate, packet interval/header, modulation, coding, PHY over
 
 The current deterministic model returns the following integer limits:
 
-| Access family | Links per 6 MHz carrier | Nominal 6 MHz carriers for 1,000 links |
-|---|---:|---:|
-| WMAS-style TDMA/TDD | 70 | 15 |
-| OFDMA resource allocation | 72 | 14 |
-| DSSS/CDMA equal-power bound | 10 | 100 |
-| Narrowband FDMA at 125 kHz spacing | 48 | 21 |
+| Access family | Links / 6 MHz | 6 MHz carriers / 1,000 | Links / 8 MHz | 8 MHz carriers / 1,000 |
+|---|---:|---:|---:|---:|
+| WMAS-style TDMA/TDD | 70 | 15 | 93 | 11 |
+| OFDMA resource allocation | 72 | 14 | 96 | 11 |
+| DSSS/CDMA equal-power bound | 10 | 100 | 13 | 77 |
+| Narrowband FDMA at 125 kHz spacing | 48 | 21 | 64 | 16 |
 
 These are **model outputs**, not measured product specifications. The 125 kHz FDMA spacing is a comparison assumption. The CDMA result is an intentionally simplified interference bound. TDMA/TDD includes a 1 µs guard interval per 5 ms audio packet. All results share the same 127.68 kbit/s per-microphone demand and 9.216 Mbit/s net payload budget per 6 MHz carrier.
 
@@ -136,7 +143,7 @@ ETSI TR 103 450 describes the same basic architecture that this project should i
 
 This supports our choice to investigate a **centrally scheduled TDMA/TDD wideband carrier first**, rather than trying to let 1,000 unsynchronized transmitters emit continuously under different spreading codes. It does not mean TDMA is automatically best in every venue: guard intervals, synchronization error, uplink/downlink ratio, power limits, and multipath all need to be modeled.
 
-A useful commercial reality check is Shure's published Axient Digital High Density figure of up to 47 active channels per 6 MHz TV band (63 per 8 MHz). This is a product-specific claim, not a directly comparable benchmark for our assumed 96 kbit/s encoded stream or our analytical MCS. Still, it is a useful reminder that real-world systems need spectrum margin, link margin, frequency coordination, and coexistence—not just enough raw bit capacity on paper.
+A useful commercial reality check is Shure's published Axient Digital High Density figure of up to 47 active channels per 6 MHz TV band (63 per 8 MHz). This is a product-specific claim, not a directly comparable benchmark for our assumed 96 kbit/s encoded stream or our analytical MCS. Still, it is a useful reminder that real-world systems need spectrum margin, link margin, frequency coordination, and coexistence—not just enough raw bit capacity on paper. The 8 MHz planner's 93-link result is therefore an **optimistic resource-budget ceiling**, not a realistic deployment promise; its PHY still omits measured channel quality, receiver blocking, interference coordination, and detailed packet-error behaviour. The ETSI report separately describes a WMAS Standard Mode baseline of at least three audio channels per MHz (24 in 8 MHz); that is a defined minimum mode, not a maximum channel count. These figures are not directly interchangeable, but together they show why product-grade link and reliability assumptions must be added before treating our arithmetic as a design target.
 
 For Romania, the ANCOM RO-IR MICRO Edition 5/2025 document lists 470–574 MHz and 582–694 MHz for the relevant microphone interface, while its change history states that 574–582 MHz requires licensing. The document also lists other PMSE/microphone ranges. These are tuning/regulatory ranges, not a promise that the whole span is clean, contiguous or available at a particular venue. Existing TV use, local coordination, exact interface conditions, device conformity, and any required authorization still matter. The simulator must therefore accept a venue-specific measured/cleared spectrum plan rather than assuming that all nominal tuning range is available.
 
