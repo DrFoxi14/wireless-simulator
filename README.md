@@ -15,11 +15,11 @@ The primary research question is how 100–1,000 active audio transmitters can s
 - **Dense-capacity planner:** compares WMAS-style TDMA/TDD, OFDMA, DSSS/CDMA, and narrowband FDMA using common audio-demand, packet-overhead, FEC, PHY-overhead, uplink-share, guard-time, and capacity-reserve inputs.
 - **TDMA frame scheduler:** lays out periodic packets as actual time slots with packet airtime, guard intervals, completion times, and missed deadlines.
 - **OFDMA grid scheduler:** builds a time-frequency resource grid using subcarrier spacing, cyclic prefix, edge guards, TDD switching guard, and resource-block-symbol packet allocations.
-- **Frequency-selective indoor channel:** generates per-microphone tapped-delay channels, evaluates complex frequency response on each subcarrier, and estimates true/noisy SNR per resource block.
+- **Frequency-selective distributed indoor channel:** models per-microphone links to multiple receive sites, selects a stable primary site by median SNR, and evolves independent tapped-delay channels per site.
 - **CQI-aware adaptive OFDMA:** selects a per-user/per-block MCS from estimated SNR, greedily allocates resource units, and counts failed allocations when true SNR does not meet the selected threshold.
 - **Browser preview:** editable indoor scenario, local real-valued BPSK chip-block simulation, spatial view, weakest-link table, BER distribution, and bitrate sanity check.
 
-The adaptive OFDMA layer includes a statistical frequency-selective channel and noisy per-resource-block CQI. The sampled OFDM command implements IFFT/FFT, cyclic prefix, explicit pilots, LS channel estimates, interpolation, equalization, QAM demodulation, per-portable residual carrier-frequency offset, a K=7 convolutional encoder, max-log QAM LLRs, soft-decision Viterbi decoding and CRC-16 packet verification. The multi-frame controller feeds pilot-derived CQI into the next frame and tracks service age/fairness using CRC-verified packets. These are research models, not a standards-compliant WMAS PHY or audio-codec simulation. The project-defined FEC rate-matching and its limits are documented in [docs/packet-fec.md](docs/packet-fec.md).
+The adaptive OFDMA layer includes a statistical multi-site frequency-selective channel and noisy per-resource-block CQI. The sampled OFDM command implements per-site IFFT/FFT reception, cyclic prefix, explicit pilots, LS channel estimates, interpolation, equalization, QAM demodulation, per-portable residual carrier-frequency offset, a K=7 convolutional encoder, max-log QAM LLRs, soft-decision Viterbi decoding and CRC-16 packet verification. Complete packets are decoded independently at each receive site; packet-level selection prefers CRC-passing sites. This is CRC-based selection diversity, not coherent MRC or LLR combining. The multi-frame controller feeds pilot-derived CQI into the next frame and tracks service age/fairness using CRC-verified packets. These are research models, not a standards-compliant WMAS PHY or audio-codec simulation. The project-defined FEC rate-matching and its limits are documented in [docs/packet-fec.md](docs/packet-fec.md).
 
 ## Install and test
 
@@ -74,7 +74,7 @@ wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz.json --out res
 Run the multi-frame pilot-CQI feedback and service-age fairness experiment:
 
 ~~~bash
-wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 23 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
+wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 24 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
 wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 --temporal-correlation 0.95 --out results/ofdma-loop-8mhz
 ~~~
 
@@ -123,7 +123,7 @@ The browser preview is a real-valued BPSK chip-block demonstration. It is intent
 
 ## Model limitations
 
-The reference BER values are uncoded/pre-FEC. The FEC-rate setting only affects nominal payload-rate estimates; there is no FEC encoder or decoder yet. No audio codec or end-to-end audio-quality model is implemented.
+Pre-FEC BER, post-Viterbi bit errors and CRC-verified packet delivery are reported separately. The K=7 convolutional code and deterministic puncturing profile are project-defined research assumptions, not a standardized WMAS coding profile. Multiple receive sites use independent sampled channels and noise; each site decodes independently and CRC selects a packet copy. Coherent MRC, LLR combining, fronthaul latency, site clock synchronization, interleaving, retransmission, HARQ, audio codec quality and end-to-end audio latency are not implemented. Residual CFO is configurable but is not estimated or corrected.
 
 The waveform-level model and the capacity/channel schedulers do not establish real-world RF reliability, legality, range, coexistence, or interoperability. A credible deployment study still needs the applicable Romanian radio-interface profile, a venue-specific spectrum survey, measured indoor channel data, hardware limits, and SDR or product measurements.
 
