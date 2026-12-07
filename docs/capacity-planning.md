@@ -236,3 +236,76 @@ For Romania, ANCOM's RO-IR MICRO Edition 5/2025 lists the relevant PMSE radio-in
 Commercial reference: Sennheiser states that Spectera operates in 6 MHz or 8 MHz TV-channel widths depending on region, and its technical paper describes up to 64 combined microphone/IEM audio links in a 6 or 8 MHz channel. That figure is product-specific and use-case dependent; it is not directly comparable to our encoded 96 kbit/s-per-microphone planning point. It is nevertheless an important reality check against interpreting the 78-link 8 MHz grid estimate as a proven deployment result.
 
 The next engineering stage is channel-aware OFDMA resource mapping with an explicit frequency-selective indoor channel and CQI feedback, followed by an equivalent sampled-waveform implementation. A fair final comparison must evaluate TDMA and OFDMA with the same power limits, propagation, channel quality, packet deadlines and audio-quality target.
+
+
+## Frequency-selective indoor channel and adaptive CQI scheduling
+
+The next layer now goes beyond assigning the same MCS and the same number of resource units to each portable. It generates an indoor multipath channel for every portable, estimates SNR separately for every resource block, selects an MCS for each user/resource-block pair, and schedules packets on the resulting time-frequency grid.
+
+### Indoor channel reference
+
+ETSI TR 103 450 clause 7.2.8 gives typical maximum-delay/coherence-bandwidth pairs:
+
+| Scenario | Maximum delay spread | Approximate coherence bandwidth |
+|---|---:|---:|
+| Indoor studio | 0.5 μs | 2 MHz |
+| Indoor large event hall | 4 μs | 250 kHz |
+| Outdoor stage | 0.5–1 μs | 1–2 MHz |
+
+ETSI uses the approximation `B_c ≈ 1/τ_max`. The current large-event-hall configuration uses 4 μs maximum delay spread. With 15 kHz subcarrier spacing and 12 subcarriers per resource block, one block spans 180 kHz, near but below the 250 kHz coherence-bandwidth reference. The 4.7 μs cyclic prefix is longer than the configured 4 μs maximum path delay. These are design assumptions based on the ETSI example, not measurements of a particular room.
+
+Reference: [ETSI TR 103 450 V1.2.1, clause 7.2.8 and Table 1](https://www.etsi.org/deliver/etsi_tr/103400_103499/103450/01.02.01_60/tr_103450v010201p.pdf#page=19).
+
+The implementation in `ofdma_channel.py` currently assumes:
+- one central receive point at the centre of a rectangular hall;
+- uniformly distributed portable positions;
+- log-distance path loss referenced to free-space Friis loss at one metre;
+- configurable log-normal shadowing;
+- six complex Rayleigh or Rician channel taps, with an exponential power-delay profile spanning the configured maximum delay;
+- a complex frequency response evaluated at every active OFDM subcarrier;
+- SNR averaged over the 12 subcarriers of each resource block;
+- an independent Gaussian CQI estimation error for each user/resource-block pair.
+
+The supplied `adaptive_ofdma_1000_6mhz.json` and `adaptive_ofdma_1000_8mhz.json` use a 600 MHz carrier-frequency assumption, 10 dBm configured transmit power, a 7 dB receiver noise figure, a 2.2 path-loss exponent, 4 dB shadowing standard deviation, and 1.5 dB RMS CQI estimation error. These are simulation inputs only. They are not a power recommendation, a legal frequency assignment, or a calibrated model of a specific microphone product.
+
+### Per-resource-block MCS selection
+
+The scheduler evaluates the estimated SNR for every user and every resource block against this illustrative threshold table:
+
+| MCS | Minimum estimated SNR | Modulation bits/symbol | Code rate |
+|---|---:|---:|---:|
+| QPSK 1/2 | 3.0 dB | 2 | 1/2 |
+| QPSK 3/4 | 5.5 dB | 2 | 3/4 |
+| 16-QAM 1/2 | 9.0 dB | 4 | 1/2 |
+| 16-QAM 3/4 | 13.0 dB | 4 | 3/4 |
+| 64-QAM 2/3 | 17.0 dB | 6 | 2/3 |
+| 64-QAM 3/4 | 20.5 dB | 6 | 3/4 |
+| 256-QAM 3/4 | 26.0 dB | 8 | 3/4 |
+
+Only profiles within the configuration's modulation and FEC caps are available. The supplied reference profile caps modulation at 16-QAM and the code rate at 3/4. The thresholds are engineering assumptions used to compare adaptive scheduling behaviour; they are not taken from a normative WMAS MCS table and must be calibrated against a target radio, receiver implementation, and desired block-error rate.
+
+For each available resource-block/symbol unit, the scheduler calculates a greedy priority from the remaining fraction of the user's packet and the payload bits offered by that user's selected MCS on that block. It assigns the unit to the highest-priority eligible user. It then evaluates that allocation against the **true simulated SNR**:
+- if true SNR meets the selected MCS threshold, useful payload bits are delivered;
+- if true SNR is below the threshold, the unit is counted as a failed allocation and does not advance the packet;
+- a failed user/resource-block pair is not reused within the same frame because the channel is static over that frame in this model.
+
+This exposes CQI over-estimation as a real scheduling cost. It is not a BLER curve: the link is represented by a hard SNR threshold, without soft decoding, FEC, retransmission, HARQ, or time-varying channel behaviour.
+
+### Run the CQI-aware scheduler
+
+Run either reference case:
+
+```bash
+wireless-ofdma-adaptive --config configs/adaptive_ofdma_1000_6mhz.json --out results/adaptive-ofdma-6mhz
+wireless-ofdma-adaptive --config configs/adaptive_ofdma_1000_8mhz.json --out results/adaptive-ofdma-8mhz
+```
+
+Each run writes:
+- `summary.json`: frame budget, CQI statistics, MCS distribution, deadline misses and model boundaries;
+- `users.csv`: per-microphone distance, received power, true/estimated SNR summaries, packet completion and MCS allocation counts;
+- `channel_quality.csv`: true and estimated SNR for every microphone/resource-block pair;
+- `resource_grid.csv`: user IDs assigned to resource blocks over OFDM symbols.
+
+The output reports **resource-level simulation results only**. It does not yet model FFT/IFFT samples, explicit pilot resource elements, pilot-based channel estimation, feedback latency, channel aging, Doppler, frequency hopping, time-varying interference, receiver blocking, or external co-channel systems. The next step is to move this same scheduler into a sampled complex-baseband OFDM chain and compare predicted CQI against pilot-derived CQI.
+
+ETSI explicitly identifies adaptive subcarrier assignment from fast channel feedback or subcarrier frequency hopping as desirable for OFDMA robustness, while noting that this increases system complexity. See [ETSI TR 103 450, clause 7.2.6.4](https://www.etsi.org/deliver/etsi_tr/103400_103499/103450/01.02.01_60/tr_103450v010201p.pdf#page=18).
