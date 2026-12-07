@@ -15,7 +15,7 @@ The sampled waveform uses a constraint-length-7 convolutional mother code with r
 
 A deterministic rate-matching mask punctures the mother-code output to fit the exact coded-bit capacity of each microphone's allocated OFDMA resource elements. At least one output bit is retained at every trellis step; additional output bits are spread across the packet. Any resource-element capacity left after the terminated codeword is filled with known zero bits. An incomplete packet transmits a mother-code prefix and is not passed to the packet decoder.
 
-The receiver reconstructs each microphone's coded-bit stream, applies hard-decision Viterbi decoding with the same puncturing mask, and validates the CRC. The model separately reports:
+The receiver reconstructs each microphone's coded-bit stream, computes max-log bit log-likelihood ratios (LLRs) from the equalized QAM symbols and per-symbol noise variance, applies soft-decision Viterbi decoding with the same puncturing mask, and validates the CRC. The model separately reports:
 - coded-bit errors before FEC;
 - decoded packet-bit errors after Viterbi;
 - number of scheduler-complete packets;
@@ -39,6 +39,6 @@ These are scheduler ceilings under the configured MCS/CQI assumptions. They are 
 
 ## Model limits
 
-This is a real encoder and decoder in the sampled baseband simulation, but it is not a standardized WMAS/3GPP coding profile. The rate-matching mask is project-defined. Viterbi input is hard-decision QAM demodulation rather than soft LLRs. There is no interleaver, retransmission, HARQ, audio codec, jitter buffer, end-to-end audio latency, or perceptual audio-quality metric. Residual CFO is now an optional per-portable impairment (zero-mean Gaussian offset with configurable standard deviation); the receiver does not yet estimate or correct it, so it produces inter-carrier interference. Phase noise, timing recovery/advance, Doppler, and external co-channel interference are still outside the current model. RF front-end nonlinearity, blocking and ADC/AGC effects also remain unmodeled.
+This is a real encoder and decoder in the sampled baseband simulation, but it is not a standardized WMAS/3GPP coding profile. The rate-matching mask is project-defined. The max-log QAM LLRs use an AWGN likelihood approximation based on the estimated channel and receiver thermal-noise variance; unmodeled inter-carrier/inter-user interference is not included in that variance. The Viterbi decoder uses soft input, not hard bit decisions. There is no interleaver, retransmission, HARQ, audio codec, jitter buffer, end-to-end audio latency, or perceptual audio-quality metric. Residual CFO is now an optional per-portable impairment (zero-mean Gaussian offset with configurable standard deviation); the receiver does not yet estimate or correct it, so it produces inter-carrier interference. Phase noise, timing recovery/advance, Doppler, and external co-channel interference are still outside the current model. RF front-end nonlinearity, blocking and ADC/AGC effects also remain unmodeled.
 
 The result is a more meaningful packet-delivery simulation than scheduler-only completion, but not a claim of product-grade radio performance or regulatory conformity.
