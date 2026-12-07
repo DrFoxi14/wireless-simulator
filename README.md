@@ -69,6 +69,10 @@ Run the sampled complex-baseband OFDM receiver with pilot channel estimation:
 ~~~bash
 wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_6mhz.json --out results/ofdma-waveform-6mhz
 wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz.json --out results/ofdma-waveform-8mhz
+
+# Four-site receive diversity
+wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_6mhz_4site.json --out results/ofdma-waveform-6mhz-4site
+wireless-ofdma-waveform --config configs/adaptive_ofdma_1000_8mhz_4site.json --out results/ofdma-waveform-8mhz-4site
 ~~~
 
 Run the multi-frame pilot-CQI feedback and service-age fairness experiment:
@@ -76,6 +80,10 @@ Run the multi-frame pilot-CQI feedback and service-age fairness experiment:
 ~~~bash
 wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz.json --frames 24 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz
 wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz.json --frames 18 --temporal-correlation 0.95 --out results/ofdma-loop-8mhz
+
+# Four-site receive diversity with the same per-frame RF budget
+wireless-ofdma-loop --config configs/adaptive_ofdma_1000_6mhz_4site.json --frames 24 --temporal-correlation 0.95 --out results/ofdma-loop-6mhz-4site
+wireless-ofdma-loop --config configs/adaptive_ofdma_1000_8mhz_4site.json --frames 18 --temporal-correlation 0.95 --out results/ofdma-loop-8mhz-4site
 ~~~
 
 The OFDMA reference numerology is configurable: 15 kHz subcarrier spacing, 4.7 μs cyclic prefix, 12 subcarriers per resource block, 10% edge guard, and a 20 μs TDD switching guard. It is an engineering assumption, not a standardized WMAS waveform.
