@@ -308,28 +308,45 @@ Each run writes:
 - `channel_quality.csv`: true and estimated SNR for every microphone/resource-block pair;
 - `resource_grid.csv`: user IDs assigned to resource blocks over OFDM symbols.
 
-### Full-scale reference results
+### Full-scale CQI-aware results with explicit pilot overhead
 
-The two 1,000-microphone scenarios were executed in GitHub Actions with seed 20261207. The values below come from the actual generated `summary.json` files, not from the analytical resource-budget formula alone.
+The 1,000-microphone 6 MHz and 8 MHz cases were executed in GitHub Actions with seed 20261207. This run uses the explicit three-pilot-per-resource-block pattern and the packet-completion-first scheduler. It supersedes the earlier 58/78 figures from the pilot-free resource-grid model.
 
-| Adaptive OFDMA result | 6 MHz | 8 MHz |
+Each microphone packet is 639 bits. A 12-subcarrier resource block contains three pilot resource elements and nine data resource elements. With 16-QAM 3/4, the scheduler budgets:
+
+`9 data subcarriers × 4 bits/symbol × 3/4 code rate = 27 net bits per resource unit`
+
+Therefore each packet requires 24 resource-block/symbol units. The resulting per-frame budget is:
+
+| Result | 6 MHz | 8 MHz |
 |---|---:|---:|
-| Usable resource units in the 5 ms frame | 1,056 | 1,408 |
-| MCS on allocated resource units | 16-QAM 3/4 | 16-QAM 3/4 |
-| Allocated / successfully decoded resource units | 1,056 / 1,056 | 1,408 / 1,408 |
-| Complete microphone packets | **58** | **78** |
-| Packets missing the 5 ms deadline | 942 | 922 |
-| Failed units due to CQI over-estimation | 0 | 0 |
-| True SNR p05 / median / p95 | 46.69 / 58.40 / 72.09 dB | 45.42 / 57.14 / 70.84 dB |
-| Per-user frequency-selectivity spread p05 / median / p95 | 5.01 / 9.43 / 16.20 dB | 5.13 / 9.54 / 16.29 dB |
+| Usable resource units per 5 ms frame | 1,056 | 1,408 |
+| Units required per packet | 24 | 24 |
+| Complete microphone packets | **44** | **58** |
+| Packets missing the 5 ms deadline | 956 | 942 |
+| MCS assigned to resource units | 16-QAM 3/4 | 16-QAM 3/4 |
+| Allocated units accepted by CQI threshold | 1,056 / 1,056 | 1,408 / 1,408 |
+| CQI-threshold failures | 0 | 0 |
 
-Each packet needs 639 bits. Under the configured 16-QAM 3/4 profile, one resource-block/symbol unit carries 36 useful bits, so a packet needs 18 successful units. The grid therefore has enough units for 58 complete packets at 6 MHz and 78 at 8 MHz; the leftover units go to a partial packet that still misses its deadline.
+The sampled complex-baseband receiver then generated IFFT/CP waveforms and demodulated the data after FFT and pilot-based channel estimation:
 
-The high SNR and zero failed allocations are specific to this optimistic link-budget setup: 10 dBm configured transmit power, a 600 MHz carrier assumption, 7 dB receiver noise figure, a central receiver, no antenna/body losses, and no external co-channel interference or receiver blocking. All links remain above the configured 16-QAM 3/4 SNR threshold in this run. The result is therefore **capacity-limited, not fading-limited**, under these inputs. It does not mean a real 1,000-microphone venue would see zero packet errors.
+| Sampled receiver metric | 6 MHz | 8 MHz |
+|---|---:|---:|
+| Uncoded BER, pre-FEC | **0.000447** | **0.001026** |
+| Raw bit errors | 17 | 52 |
+| RMS EVM | 10.25% | 11.28% |
+| Pilot-only channel-estimation NMSE | 2.46×10⁻¹⁰ | 2.99×10⁻¹⁰ |
+| Interpolated data-channel NMSE | 0.01085 | 0.01067 |
+| Cyclic-prefix margin after maximum tap | 5 samples | 5 samples |
+| True SNR p05 / median / p95 | 61.82 / 73.58 / 87.38 dB | 61.82 / 73.59 / 87.39 dB |
 
-The generated `summary.json`, `users.csv`, `channel_quality.csv`, and `resource_grid.csv` files are attached to the [full-scale GitHub Actions run](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47856379348) as the `adaptive-ofdma-reference-results` artifact.
+The pilot-only NMSE is very low because the assumed link budget produces high SNR at the pilots. The larger data-channel NMSE measures interpolation error between the pilot positions. The measured BER is **uncoded and pre-FEC**; the configured 3/4 code rate is only used to budget packet payload. There is no FEC encoder or decoder, so these BER figures are not post-FEC audio error rates.
 
-The output reports **resource-level simulation results only**. It does not yet model FFT/IFFT samples, explicit pilot resource elements, pilot-based channel estimation, feedback latency, channel aging, Doppler, frequency hopping, time-varying interference, receiver blocking, or external co-channel systems. The next step is to move this same scheduler into a sampled complex-baseband OFDM chain and compare predicted CQI against pilot-derived CQI.
+These very high SNR values are an optimistic one-receiver reference, not a realistic venue guarantee. The configuration assumes a 600 MHz carrier, 10 dBm transmitter power, a 7 dB receiver noise figure, a central receiver, and a 30 m × 20 m hall with a statistical tapped-delay channel. Wall attenuation, body shadowing, antenna patterns, polarization, RF front-end effects, external co-channel signals, receiver blocking and multi-site combining are not included. The run is therefore **resource- and packet-deadline-limited under the current assumptions**, not evidence that real microphones would achieve zero radio packet loss.
+
+The complete `summary.json`, per-microphone `users.csv`, per-resource-block estimates and resource grids are attached to the [sampled OFDM GitHub Actions run](https://github.com/DrFoxi14/wireless-simulator/actions/runs/47861296853) as the `adaptive-ofdma-and-waveform-reference-results` artifact.
+
+The adaptive CQI scheduler remains a resource-level model. The separate sampled command now implements IFFT/FFT, CP handling, pilot LS estimation, interpolation, equalization and uncoded QAM demodulation. Pilot-derived channel estimates are measured against the true channel, but are not yet fed back into a subsequent frame. Feedback latency, channel aging, Doppler, frequency hopping, time-varying interference, receiver blocking and external co-channel systems remain outside the model.
 
 ETSI explicitly identifies adaptive subcarrier assignment from fast channel feedback or subcarrier frequency hopping as desirable for OFDMA robustness, while noting that this increases system complexity. See [ETSI TR 103 450, clause 7.2.6.4](https://www.etsi.org/deliver/etsi_tr/103400_103499/103450/01.02.01_60/tr_103450v010201p.pdf#page=18).
 
