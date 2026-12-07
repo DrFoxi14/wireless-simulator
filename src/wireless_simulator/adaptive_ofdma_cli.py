@@ -107,7 +107,27 @@ def main(argv: list[str] | None = None) -> int:
         for symbol_index, row in enumerate(result.resource_grid, start=1):
             writer.writerow([symbol_index] + row)
 
-    print(json.dumps(summary, indent=2, allow_nan=False))
+    channel_summary = summary["channel"]
+    console_report = {
+        "model": summary["model"],
+        "microphones_requested": config.microphones,
+        "microphones_scheduled": result.scheduled_microphones,
+        "missed_deadlines": result.missed_deadline_microphones,
+        "allocated_resource_units": result.allocated_resource_units,
+        "successful_resource_units": result.successful_resource_units,
+        "failed_resource_units": result.failed_resource_units,
+        "mcs_distribution": result.mcs_distribution,
+        "true_snr_db_percentiles_p05_median_p95": (
+            channel_summary["true_snr_db_percentiles"]
+        ),
+        "frequency_selectivity_db_percentiles_p05_median_p95": (
+            channel_summary["per_user_frequency_selectivity_db_percentiles"]
+        ),
+        "cyclic_prefix_covers_configured_max_delay": (
+            channel_summary["cyclic_prefix_covers_configured_max_delay"]
+        ),
+    }
+    print(json.dumps(console_report, indent=2, allow_nan=False))
     print(f"\nSaved: {summary_path}")
     print(f"Saved: {users_path}")
     print(f"Saved: {channel_path}")
