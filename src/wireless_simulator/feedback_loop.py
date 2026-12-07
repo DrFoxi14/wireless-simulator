@@ -98,11 +98,12 @@ def run_ofdma_feedback_loop(
                 temporal_correlation=temporal_correlation,
             )
 
+        service_age_before = service_age.copy()
         result: SampledOFDMResult = simulate_sampled_ofdma_frame(
             config,
             channel=channel,
             cqi_feedback_snr_db=feedback,
-            service_age_frames=service_age,
+            service_age_frames=service_age_before,
         )
 
         completed_mask = np.asarray(
@@ -126,15 +127,10 @@ def run_ofdma_feedback_loop(
                 "microphones_completed": int(np.count_nonzero(completed_mask)),
                 "missed_deadlines": int(config.microphones - np.count_nonzero(completed_mask)),
                 "mean_service_age_before_scheduling": float(
-                    np.mean(
-                        [
-                            user["service_age_frames_at_scheduling"]
-                            for user in result.schedule.users
-                        ]
-                    )
+                    np.mean(service_age_before)
                 ),
                 "maximum_service_age_before_scheduling": int(
-                    np.max(service_age + completed_mask.astype(np.int64))
+                    np.max(service_age_before)
                 ),
                 "pilot_cqi_resource_blocks_measured": updates,
                 "pilot_cqi_resource_blocks_stale": int(feedback_age.size - updates),
