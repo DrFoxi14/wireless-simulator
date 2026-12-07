@@ -19,6 +19,7 @@ science = ["scipy>=1.11", "matplotlib>=3.8"]
 
 [project.scripts]
 wireless-sim = "wireless_simulator.cli:main"
+wireless-waveform-sim = "wireless_simulator.waveform_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
