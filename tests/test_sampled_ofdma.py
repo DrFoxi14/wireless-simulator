@@ -1,0 +1,106 @@
+import json
+
+import numpy as np
+import pytest
+
+from wireless_simulator.ofdma_channel import OFDMALinkConfig
+from wireless_simulator.sampled_ofdma import (
+    qam_demodulate,
+    qam_modulate,
+    simulate_sampled_ofdma_frame,
+)
+
+
+def small_config(**overrides):
+    values = {
+        "microphones": 12,
+        "channel_bandwidth_hz": 8_000_000.0,
+        "audio_bitrate_bps": 96_000.0,
+        "packet_interval_ms": 5.0,
+        "packet_overhead_bytes": 16,
+        "transport_overhead_fraction": 0.05,
+        "modulation_bits_per_symbol": 4.0,
+        "fec_code_rate": 0.75,
+        "phy_overhead_fraction": 0.20,
+        "uplink_time_fraction": 0.80,
+        "capacity_reserve_fraction": 0.20,
+        "subcarrier_spacing_hz": 15_000.0,
+        "cyclic_prefix_us": 4.7,
+        "edge_guard_fraction": 0.10,
+        "subcarriers_per_resource_block": 12,
+        "pilot_spacing_subcarriers": 6,
+        "tdd_switch_guard_us": 20.0,
+        "carrier_frequency_hz": 600_000_000.0,
+        "tx_power_dbm": 10.0,
+        "receiver_noise_figure_db": 7.0,
+        "max_delay_us": 4.0,
+        "multipath_taps": 6,
+        "cqi_estimation_error_db_rms": 0.0,
+        "seed": 20261207,
+    }
+    values.update(overrides)
+    return OFDMALinkConfig(**values)
+
+
+@pytest.mark.parametrize("bits_per_symbol", [2, 4, 6, 8])
+def test_gray_qam_modulation_and_demodulation_round_trip(bits_per_symbol):
+    rng = np.random.default_rng(42 + bits_per_symbol)
+    bits = rng.integers(0, 2, size=bits_per_symbol * 257, dtype=np.uint8)
+
+    symbols = qam_modulate(bits, bits_per_symbol)
+    recovered = qam_demodulate(symbols, bits_per_symbol)
+
+    np.testing.assert_array_equal(recovered, bits)
+    assert np.mean(np.abs(symbols) ** 2) == pytest.approx(1.0, abs=0.08)
+
+
+def test_sampled_ofdm_frame_runs_ifft_cp_fft_and_pilot_estimation():
+    result = simulate_sampled_ofdma_frame(small_config())
+
+    assert result.fft_size == 512
+    assert result.sample_rate_hz == pytest.approx(7_680_000.0)
+    assert result.cyclic_prefix_samples == 36
+    assert result.max_channel_delay_samples == 31
+    assert result.cyclic_prefix_margin_samples == 5
+    assert result.pilot_resource_elements > 0
+    assert result.data_resource_elements > 0
+    assert result.pilot_overhead_fraction == pytest.approx(0.25)
+    assert result.data_bits_tested > 0
+    assert result.data_bit_errors == 0
+    assert result.raw_ber_pre_fec == 0.0
+    assert result.channel_estimation_nmse < 1e-3
+    assert result.pilot_estimation_nmse < 1e-3
+    assert result.schedule.scheduled_microphones == 12
+    json.dumps(result.summary(), allow_nan=False)
+
+
+def test_short_cyclic_prefix_is_reported_as_insufficient():
+    result = simulate_sampled_ofdma_frame(
+        small_config(cyclic_prefix_us=1.0)
+    )
+
+    assert result.cyclic_prefix_margin_samples < 0
+    assert result.summary()["waveform"]["cyclic_prefix_covers_channel"] is False
+
+
+def test_sampled_ofdm_results_are_reproducible():
+    config = small_config(seed=1717)
+    first = simulate_sampled_ofdma_frame(config)
+    second = simulate_sampled_ofdma_frame(config)
+
+    assert first.raw_ber_pre_fec == second.raw_ber_pre_fec
+    assert first.channel_estimation_nmse == pytest.approx(
+        second.channel_estimation_nmse
+    )
+    assert first.evm_rms == pytest.approx(second.evm_rms)
+    assert first.resource_block_estimates == second.resource_block_estimates
+
+
+def test_pilot_spacing_controls_data_and_pilot_resource_elements():
+    config = small_config(pilot_spacing_subcarriers=4)
+    result = simulate_sampled_ofdma_frame(config)
+
+    assert len(config.pilot_subcarrier_indices) == 4
+    assert len(config.data_subcarrier_indices) == 8
+    assert result.pilot_overhead_fraction == pytest.approx(4.0 / 12.0)
+    assert all(row["data_bits_tested"] >= 0 for row in result.per_user)
