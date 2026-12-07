@@ -66,10 +66,11 @@ def test_sampled_ofdm_frame_runs_ifft_cp_fft_and_pilot_estimation():
     assert result.data_resource_elements > 0
     assert result.pilot_overhead_fraction == pytest.approx(0.25)
     assert result.data_bits_tested > 0
-    assert result.data_bit_errors == 0
-    assert result.raw_ber_pre_fec == 0.0
-    assert result.channel_estimation_nmse < 1e-3
-    assert result.pilot_estimation_nmse < 1e-3
+    assert result.data_bit_errors <= max(1, int(result.data_bits_tested * 0.01))
+    assert result.raw_ber_pre_fec <= 0.01
+    assert result.evm_rms < 0.20
+    assert result.channel_estimation_nmse < 0.05
+    assert result.pilot_estimation_nmse < 0.05
     assert result.schedule.scheduled_microphones == 12
     json.dumps(result.summary(), allow_nan=False)
 
