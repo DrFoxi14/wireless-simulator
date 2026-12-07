@@ -39,16 +39,25 @@
 - Explicit pilot resource elements, LS channel estimates, linear interpolation and per-resource-block equalization.
 - Raw QAM bit-error rate, EVM and channel-estimation NMSE measurement.
 - Deterministic 6 MHz and 8 MHz full-scale reference experiments in CI.
-- Pilot-derived CQI feedback, feedback latency, channel aging, CFO/sample-clock tracking and frequency hopping remain next.
+
+## v0.6 — Multi-frame pilot-CQI feedback loop and service-age fairness (implemented, limited)
+
+- Feed per-user/per-RB pilot-derived CQI into the next scheduling frame.
+- Keep stale CQI for resource blocks not observed in the previous frame and track feedback age.
+- Evolve diffuse multipath taps across frames using a correlated complex AR(1) block-fading model.
+- Prioritize service age before CQI so the same high-SNR microphones do not win every frame.
+- Track per-frame packet deadlines, unique users served, per-user service counts and Jain fairness.
+- Run 1,000-microphone multi-frame 6 MHz and 8 MHz reference studies in CI.
+- Residual CFO, phase noise, Doppler, feedback delay as an RF timing mechanism, retransmission and queueing remain next.
 - Add time-varying frequency-selective fading, packet error and outage curves at 32, 64, 128, 256, 500 and 1,000 devices.
 
-## v0.6 — Audio transport and quality
+## v0.7 — Audio transport and quality
 
 - Packetization, audio codec integration, FEC encoder/decoder and interleaving.
 - Jitter buffers, packet erasures, retransmissions, and end-to-end latency accounting.
 - Per-channel audio quality metrics and synchronized multichannel playback analysis.
 
-## v0.7 — Distributed radio and hardware-in-the-loop
+## v0.8 — Distributed radio and hardware-in-the-loop
 
 - Multiple coordinated base stations/carriers and spatial reuse.
 - AP fronthaul bandwidth, synchronization, jitter and loss model.
