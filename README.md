@@ -15,9 +15,11 @@ The primary research question is how 100–1,000 active audio transmitters can s
 - **Dense-capacity planner:** compares WMAS-style TDMA/TDD, OFDMA, DSSS/CDMA, and narrowband FDMA using common audio-demand, packet-overhead, FEC, PHY-overhead, uplink-share, guard-time, and capacity-reserve inputs.
 - **TDMA frame scheduler:** lays out periodic packets as actual time slots with packet airtime, guard intervals, completion times, and missed deadlines.
 - **OFDMA grid scheduler:** builds a time-frequency resource grid using subcarrier spacing, cyclic prefix, edge guards, TDD switching guard, and resource-block-symbol packet allocations.
+- **Frequency-selective indoor channel:** generates per-microphone tapped-delay channels, evaluates complex frequency response on each subcarrier, and estimates true/noisy SNR per resource block.
+- **CQI-aware adaptive OFDMA:** selects a per-user/per-block MCS from estimated SNR, greedily allocates resource units, and counts failed allocations when true SNR does not meet the selected threshold.
 - **Browser preview:** editable indoor scenario, local real-valued BPSK chip-block simulation, spatial view, weakest-link table, BER distribution, and bitrate sanity check.
 
-The TDMA and OFDMA schedulers are deterministic resource allocators. They are not yet sampled OFDM waveforms, channel estimators, FEC decoders, or audio-codec simulations.
+The TDMA and OFDMA schedulers are deterministic resource allocators. The adaptive OFDMA layer now includes a statistical frequency-selective channel and noisy per-resource-block CQI, but it still is not a sampled OFDM waveform, pilot-based channel estimator, FEC decoder, or audio-codec simulation.
 
 ## Install and test
 
@@ -53,6 +55,13 @@ Generate the deterministic OFDMA time-frequency grids:
 ~~~bash
 wireless-ofdma-grid --config configs/ofdma_1000_6mhz.json --out results/ofdma_6mhz/grid.json
 wireless-ofdma-grid --config configs/ofdma_1000_8mhz.json --out results/ofdma_8mhz/grid.json
+~~~
+
+Run the frequency-selective indoor channel and CQI-aware adaptive scheduler:
+
+~~~
+wireless-ofdma-adaptive --config configs/adaptive_ofdma_1000_6mhz.json --out results/adaptive-ofdma-6mhz
+wireless-ofdma-adaptive --config configs/adaptive_ofdma_1000_8mhz.json --out results/adaptive-ofdma-8mhz
 ~~~
 
 The OFDMA reference numerology is configurable: 15 kHz subcarrier spacing, 4.7 μs cyclic prefix, 12 subcarriers per resource block, 10% edge guard, and a 20 μs TDD switching guard. It is an engineering assumption, not a standardized WMAS waveform.
@@ -97,6 +106,6 @@ The browser preview is a real-valued BPSK chip-block demonstration. It is intent
 
 The reference BER values are uncoded/pre-FEC. The FEC-rate setting only affects nominal payload-rate estimates; there is no FEC encoder or decoder yet. No audio codec or end-to-end audio-quality model is implemented.
 
-The waveform-level model and the capacity schedulers do not establish real-world RF reliability, legality, range, coexistence, or interoperability. A credible deployment study still needs the applicable Romanian radio-interface profile, a venue-specific spectrum survey, measured indoor channel data, hardware limits, and SDR or product measurements.
+The waveform-level model and the capacity/channel schedulers do not establish real-world RF reliability, legality, range, coexistence, or interoperability. A credible deployment study still needs the applicable Romanian radio-interface profile, a venue-specific spectrum survey, measured indoor channel data, hardware limits, and SDR or product measurements.
 
 See [docs/model.md](docs/model.md), [docs/waveform-layer.md](docs/waveform-layer.md), [docs/capacity-planning.md](docs/capacity-planning.md), and [docs/roadmap.md](docs/roadmap.md).
