@@ -1,9 +1,9 @@
-"""Sampled complex-baseband OFDM transmitter, channel, pilots and receiver.
+"""Sampled complex-baseband OFDM transmitter, channel, pilots and packet receiver.
 
 One synchronized uplink frame is generated with IFFT/CP, passed through the
-same quantized tapped-delay channels used by CQI, then processed with CP removal,
-FFT, least-squares pilot estimation, linear interpolation, equalization and QAM
-demodulation. The reported BER is uncoded/pre-FEC.
+quantized tapped-delay channels, then processed with CP removal, FFT, pilot
+channel estimation, equalization, QAM demodulation, Viterbi decoding and CRC.
+Both pre-FEC BER and CRC-verified packet delivery are reported.
 """
 
 from __future__ import annotations
@@ -143,8 +143,10 @@ class SampledOFDMResult:
                 "The cyclic prefix is removed before FFT. If it is shorter than the channel delay, inter-symbol/inter-carrier distortion appears in the measured channel-estimation error, EVM and BER.",
                 "Known pilot symbols are inserted at the configured pilot subcarriers. The receiver obtains LS estimates Y/P and linearly interpolates between pilot locations.",
                 "The scheduler can accept pilot-derived CQI from a previous frame. Only user/resource-block pairs that were actually measured receive new feedback; all others require stale-value handling by the multi-frame controller.",
-                "The selected FEC code rate is used in the scheduler's net payload budget, but a FEC encoder/decoder is not implemented. BER is uncoded and pre-FEC.",
-                "QAM data symbols are independently generated for each resource unit; there is no packet-level CRC, retransmission, HARQ, or audio codec.",
+                "Each scheduled packet includes a CRC-16/CCITT-FALSE checksum and is encoded by a K=7 rate-1/2 convolutional mother code; deterministic puncturing rate-matches it to the allocated data resource elements.",
+                "The receiver runs a hard-decision Viterbi decoder and checks the recovered packet CRC. A packet counts as delivered only when it was scheduler-complete and its CRC passes.",
+                "The effective puncturing rate is derived from the exact per-user resource allocation; it is a research coding profile and is not claimed to match a standardized WMAS PHY.",
+                "There is no retransmission, HARQ, audio codec, or perceptual audio-quality model.",
                 "OFDMA resource blocks are orthogonal under the assumed common timing and no-CFO condition. External co-channel interference, receiver blocking, antenna patterns, polarization and RF front-end nonlinearity are not modeled.",
                 "The tapped-delay profile and MCS thresholds are configurable research assumptions, not measured venue data or a standardized WMAS PHY.",
             ],
