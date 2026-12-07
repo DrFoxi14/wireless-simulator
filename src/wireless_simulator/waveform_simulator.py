@@ -250,6 +250,11 @@ def _link_waveform(
         cfo,
         initial_phase_rad=initial_phase,
     )
+    expected_size = base_waveform.size + int(
+        np.ceil(config.max_delay_chips * config.samples_per_chip)
+    )
+    if shifted.size < expected_size:
+        shifted = np.pad(shifted, (0, expected_size - shifted.size))
     return shifted * np.sqrt(link.received_power_mw)
 
 
@@ -320,10 +325,9 @@ def run_waveform_simulation(config: WaveformConfig) -> WaveformResult:
         shaped_waveforms.append(shaped.samples / rms)
 
     base_length = shaped_waveforms[0].size
-    max_channel_delay = int(np.max(
-        np.rint(np.linspace(0.0, config.max_delay_chips, config.multipath_taps)
-               * config.samples_per_chip)
-    ))
+    max_channel_delay = int(
+        np.ceil(config.max_delay_chips * config.samples_per_chip)
+    )
     burst_samples = base_length + max_channel_delay
     code_power_offsets = rng.uniform(-config.near_far_span_db, 0.0, size=config.users)
     tx_powers_dbm = config.tx_power_dbm + code_power_offsets
