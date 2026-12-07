@@ -46,7 +46,7 @@ def log_distance_path_loss_db(
     d = np.maximum(np.asarray(distance_m, dtype=float), reference_distance_m)
     wavelength = SPEED_OF_LIGHT_M_S / frequency_hz
     friis_at_d0 = 20.0 * np.log10(4.0 * np.pi * reference_distance_m / wavelength)
-    return friss_at_d0 + 10.0 * path_loss_exponent * np.log10(d / reference_distance_m)
+    return friis_at_d0 + 10.0 * path_loss_exponent * np.log10(d / reference_distance_m)
 
 
 def thermal_noise_dbm(bandwidth_hz: float, noise_figure_db: float) -> float:
@@ -130,7 +130,7 @@ def build_channel(
         rng.normal(0.0, config.phase_calibration_error_deg, size=receivers)
     )
 
-    for ap in range(receivers)z
+    for ap in range(receivers):
         ap_slice = slice(ap * sf, (ap + 1) * sf)
         for user in range(users):
             tap_coefficients = _fading_taps(
@@ -141,7 +141,7 @@ def build_channel(
                 rng,
             )
             effective_signature = np.zeros(sf, dtype=np.complex128)
-            for tap_index, coefficient in enumerate(tap_coefficients):
+            for coefficient in tap_coefficients:
                 if config.max_delay_chips == 0:
                     delay = 0
                 else:

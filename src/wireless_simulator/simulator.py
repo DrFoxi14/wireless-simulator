@@ -119,7 +119,7 @@ def run_simulation(config: SimulationConfig) -> SimulationResult:
         received_power_dbm=channel.received_power_dbm,
         distances_m=channel.distances_m,
         tx_power_dbm_per_user=channel.tx_power_dbm_per_user,
-        noise_power_dbm=channel.noily_power_dbm,
+        noise_power_dbm=channel.noise_power_dbm,
         capacity=capacity_summary(config),
         symbol_estimates=detection.symbol_estimates,
         transmitted_symbols=symbols,

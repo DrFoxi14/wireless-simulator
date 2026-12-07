@@ -28,7 +28,7 @@ Large-scale loss uses a log-distance model referenced to the free-space Friis lo
 
 ## Distributed reception
 
-The model assumes observations from the receiver sites are transported to a central processor and aligned to a common block clock. Residual per-site phase calibration error and channel-estimation error can be added. This is **not** a full model of oscillator phase noise, carrier-frequency offset tracking, distributed clock synchronization, fronthaul jotter, packet loss, or AP handover.
+The model assumes observations from the receiver sites are transported to a central processor and aligned to a common block clock. Residual per-site phase calibration error and channel-estimation error can be added. This is **not** a full model of oscillator phase noise, carrier-frequency offset tracking, distributed clock synchronization, fronthaul jitter, packet loss, or AP handover.
 
 ## Spreading codes
 

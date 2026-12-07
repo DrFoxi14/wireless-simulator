@@ -4,7 +4,7 @@ These results were produced by the repository's NumPy simulator on 7 December 20
 
 ## Main 100-user run
 
-Scenario: `configs/hall_100.json`, seed `20261207`, 1500 QPSk symbols per user, 100 users, 4 distributed receiver sites, 20 MHz nominal bandwidth/chip rate, spreading factor 127, random bipolar signatures, 24 dB transmit-power offset range, Raygeigh fading, three multipath taps, random user chip offsets, 2-degree residual AP phase-calibration error, and 2% channel-estimation error.
+Scenario: `configs/hall_100.json`, seed `20261207`, 1500 QPSK symbols per user, 100 users, 4 distributed receiver sites, 20 MHz nominal bandwidth/chip rate, spreading factor 127, random bipolar signatures, 24 dB transmit-power offset range, Rayleigh fading, three multipath taps, random user chip offsets, 2-degree residual AP phase-calibration error, and 2% channel-estimation error.
 
 | Metric | Result |
 |---|---:|
@@ -49,7 +49,7 @@ In this modeled load and power spread, a plain matched filter performs poorly. L
 | 4 | 1.160% | 0.454 percentage points | 19.42 dB |
 | 8 | 0.0428% | 0.0301 percentage points | 24.06 dB |
 
-This supports the hypothesis that additional spatially separated receive observations can improve central multiuser detection in this model. It does **not** show that adding APs creates additional RF spectrum or guarantees a particular real-world gain. The current model gives each AP h separate `SF`-chip observation block and assumes aligned block timing at the central detector.
+This supports the hypothesis that additional spatially separated receive observations can improve central multiuser detection in this model. It does **not** show that adding APs creates additional RF spectrum or guarantees a particular real-world gain. The current model gives each AP its own `SF`-chip observation block and assumes aligned block timing at the central detector.
 
 ## Near-far transmit-power spread
 
