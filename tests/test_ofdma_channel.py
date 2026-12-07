@@ -131,3 +131,70 @@ def test_zero_cqi_error_means_estimated_snr_equals_true_snr():
 def test_invalid_frequency_selective_channel_configs_are_rejected(values):
     with pytest.raises(ValueError):
         OFDMALinkConfig.from_dict(values)
+
+
+
+def test_multi_site_channel_builds_independent_links_and_selects_best_site():
+    result = build_ofdma_channel(small_config(receiver_site_count=4))
+    selected = result.selected_receiver_site_by_user
+    users = np.arange(result.config.microphones)
+
+    assert result.receiver_site_positions_m.shape == (4, 2)
+    assert result.distances_by_receiver_site_m.shape == (4, 8)
+    assert result.received_power_dbm_by_site_user.shape == (4, 8)
+    assert result.channel_taps_by_site_user.shape == (4, 8, 6)
+    assert result.channel_response_by_site_user.shape == (
+        4, 8, result.active_subcarriers
+    )
+    assert result.true_snr_by_site_user_rb_db.shape == (
+        4, 8, result.resource_blocks
+    )
+    assert np.all((selected >= 0) & (selected < 4))
+    np.testing.assert_allclose(
+        result.channel_taps,
+        result.channel_taps_by_site_user[selected, users],
+    )
+    np.testing.assert_allclose(
+        result.channel_response,
+        result.channel_response_by_site_user[selected, users],
+    )
+    np.testing.assert_allclose(
+        result.true_snr_by_resource_block_db,
+        result.true_snr_by_site_user_rb_db[selected, users],
+    )
+    summary = result.summary()
+    assert summary["receiver_sites"]["count"] == 4
+    assert sum(summary["receiver_sites"]["microphone_count_by_site"]) == 8
+    json.dumps(summary, allow_nan=False)
+
+
+def test_multi_site_channel_is_reproducible():
+    config = small_config(receiver_site_count=3, seed=5150)
+    first = build_ofdma_channel(config)
+    second = build_ofdma_channel(config)
+
+    np.testing.assert_array_equal(
+        first.receiver_site_positions_m,
+        second.receiver_site_positions_m,
+    )
+    np.testing.assert_allclose(
+        first.channel_taps_by_site_user,
+        second.channel_taps_by_site_user,
+    )
+    np.testing.assert_array_equal(
+        first.selected_receiver_site_by_user,
+        second.selected_receiver_site_by_user,
+    )
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"receiver_site_count": 0},
+        {"receiver_site_count": 17},
+        {"receiver_site_count": True},
+    ],
+)
+def test_invalid_receiver_site_count_is_rejected(values):
+    with pytest.raises(ValueError):
+        OFDMALinkConfig.from_dict(values)
