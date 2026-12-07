@@ -64,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
             "resource_block",
             "mcs",
             "true_cqi_snr_db",
+            "pilot_estimated_cqi_snr_db",
             "pilot_channel_estimation_nmse",
             "data_channel_estimation_nmse",
             "raw_data_bits",
