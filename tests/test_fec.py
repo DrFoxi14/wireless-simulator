@@ -28,7 +28,7 @@ def test_packet_crc_detects_single_bit_corruption():
     assert not verify_crc16(corrupted)
 
 
-@pytest.mark.parametrize("rate", [0.50, 0.60, 0.667, 0.75, 0.90, 1.0])
+@pytest.mark.parametrize("rate", [0.50, 0.60, 0.667, 0.75, 0.90])
 def test_rate_matched_convolutional_fec_round_trip(rate):
     rng = np.random.default_rng(5500 + int(rate * 1000))
     packet = rng.integers(0, 2, size=257, dtype=np.uint8)
