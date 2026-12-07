@@ -908,11 +908,6 @@ def simulate_sampled_ofdma_frame(
     )
     total_elements = pilot_resource_elements + data_resource_elements
     pilot_fraction = pilot_resource_elements / total_elements if total_elements else 0.0
-    pilot_cqi_matrix = np.full(
-        (config.microphones, channel.resource_blocks), np.nan, dtype=float
-    )
-    measured = pilot_cqi_count > 0
-    pilot_cqi_matrix[measured] = pilot_cqi_sum[measured] / pilot_cqi_count[measured]
     return SampledOFDMResult(
         config=config,
         schedule=schedule,
