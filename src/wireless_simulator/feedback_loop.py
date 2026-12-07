@@ -104,6 +104,7 @@ def run_ofdma_feedback_loop(
             channel=channel,
             cqi_feedback_snr_db=feedback,
             service_age_frames=service_age_before,
+            frame_index=frame_index,
         )
 
         completed_mask = np.asarray(
