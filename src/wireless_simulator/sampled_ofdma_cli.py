@@ -43,6 +43,16 @@ def main(argv: list[str] | None = None) -> int:
         fieldnames = [
             "microphone_id",
             "packet_complete",
+            "scheduler_packet_complete",
+            "packet_crc_tested",
+            "packet_crc_ok",
+            "packet_delivered",
+            "packet_payload_bits",
+            "packet_bits_with_crc",
+            "fec_effective_code_rate",
+            "fec_decoded_bits",
+            "fec_bit_errors",
+            "fec_ber",
             "completion_latency_ms",
             "resource_units_allocated",
             "data_bits_tested",
@@ -93,6 +103,14 @@ def main(argv: list[str] | None = None) -> int:
         "microphones_missing_deadline": result.schedule.missed_deadline_microphones,
         "raw_ber_pre_fec": result.raw_ber_pre_fec,
         "data_bit_errors": result.data_bit_errors,
+        "fec_ber_after_viterbi": (
+            result.fec_bit_errors / result.fec_decoded_bits
+            if result.fec_decoded_bits else 0.0
+        ),
+        "crc_packets_tested": result.crc_packets_tested,
+        "crc_packets_passed": result.crc_packets_passed,
+        "crc_packet_success_rate": result.crc_packet_success_rate,
+        "packet_delivery_rate_all_microphones": result.packet_delivery_rate,
         "channel_estimation_nmse": result.channel_estimation_nmse,
         "pilot_estimation_nmse": result.pilot_estimation_nmse,
         "evm_rms": result.evm_rms,
