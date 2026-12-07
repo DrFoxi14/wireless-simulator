@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     with grid_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["ofdm_symbol"] + [
-            f"rb_{index + 1}" for index in range(config.channel_bandwidth_hz and result.channel.resource_blocks)
+            f"rb_{index + 1}" for index in range(result.channel.resource_blocks)
         ])
         for symbol_index, row in enumerate(result.resource_grid, start=1):
             writer.writerow([symbol_index] + row)
