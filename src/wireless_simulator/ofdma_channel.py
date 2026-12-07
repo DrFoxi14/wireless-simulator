@@ -327,3 +327,87 @@ def build_ofdma_channel(config: OFDMALinkConfig) -> OFDMAChannelRealization:
         true_snr_by_resource_block_db=true_snr,
         estimated_snr_by_resource_block_db=estimated_snr,
     )
+
+
+def evolve_ofdma_channel(
+    previous: OFDMAChannelRealization,
+    frame_index: int,
+    temporal_correlation: float = 0.95,
+) -> OFDMAChannelRealization:
+    """Evolve a block-fading channel with correlated complex tap coefficients.
+
+    Geometry, path loss, shadowing and the delay profile remain fixed. Diffuse
+    multipath taps follow a complex AR(1) process. The Rician LOS component, if
+    enabled, remains deterministic while its diffuse component evolves.
+    """
+    if frame_index < 1:
+        raise ValueError("frame_index must be >= 1")
+    if not isfinite(temporal_correlation) or not 0.0 <= temporal_correlation < 1.0:
+        raise ValueError("temporal_correlation must be in [0, 1)")
+
+    config = previous.config
+    rng = np.random.default_rng(config.seed + frame_index * 104729)
+    tap_powers = previous.normalized_tap_powers
+    innovation = (
+        rng.normal(size=previous.channel_taps.shape)
+        + 1j * rng.normal(size=previous.channel_taps.shape)
+    ) / np.sqrt(2.0)
+    innovation *= np.sqrt(tap_powers)[None, :]
+    correlation_scale = np.sqrt(1.0 - temporal_correlation**2)
+
+    if config.channel_model == "rician":
+        k_linear = 10.0 ** (config.rician_k_db / 10.0)
+        los = np.zeros(config.multipath_taps, dtype=np.complex128)
+        los[0] = np.sqrt(k_linear / (k_linear + 1.0))
+        previous_diffuse = previous.channel_taps - los[None, :]
+        innovation /= np.sqrt(k_linear + 1.0)
+        taps = (
+            los[None, :]
+            + temporal_correlation * previous_diffuse
+            + correlation_scale * innovation
+        )
+    else:
+        taps = (
+            temporal_correlation * previous.channel_taps
+            + correlation_scale * innovation
+        )
+
+    delay_phasors = np.exp(
+        -2j
+        * np.pi
+        * previous.tap_delays_us[None, :, None]
+        * 1e-6
+        * previous.subcarrier_frequency_offsets_hz[None, None, :]
+    )
+    response = np.sum(taps[:, :, None] * delay_phasors, axis=1)
+    gains = np.abs(response).reshape(
+        config.microphones,
+        previous.resource_blocks,
+        config.subcarriers_per_resource_block,
+    ) ** 2
+    mean_gain_by_rb = np.mean(gains, axis=2)
+    average_link_snr_db = previous.received_power_dbm - previous.noise_power_dbm
+    true_snr = average_link_snr_db[:, None] + 10.0 * np.log10(
+        np.maximum(mean_gain_by_rb, np.finfo(float).tiny)
+    )
+    cqi_error = rng.normal(
+        0.0,
+        config.cqi_estimation_error_db_rms,
+        size=(config.microphones, previous.resource_blocks),
+    )
+    estimated_snr = true_snr + cqi_error
+
+    return OFDMAChannelRealization(
+        config=config,
+        user_positions_m=previous.user_positions_m,
+        distances_m=previous.distances_m,
+        received_power_dbm=previous.received_power_dbm,
+        noise_power_dbm=previous.noise_power_dbm,
+        subcarrier_frequency_offsets_hz=previous.subcarrier_frequency_offsets_hz,
+        tap_delays_us=previous.tap_delays_us,
+        normalized_tap_powers=previous.normalized_tap_powers,
+        channel_taps=taps,
+        channel_response=response,
+        true_snr_by_resource_block_db=true_snr,
+        estimated_snr_by_resource_block_db=estimated_snr,
+    )
