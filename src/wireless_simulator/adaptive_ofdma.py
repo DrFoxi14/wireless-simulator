@@ -145,6 +145,7 @@ def schedule_adaptive_ofdma_frame(
     channel: OFDMAChannelRealization | None = None,
     cqi_feedback_snr_db: np.ndarray | None = None,
     service_age_frames: np.ndarray | None = None,
+    tie_breaker_seed: int | None = None,
 ) -> AdaptiveOFDMAScheduleResult:
     """Schedule packets using pilot feedback and multi-frame service-age fairness."""
     config.validate()
@@ -232,7 +233,8 @@ def schedule_adaptive_ofdma_frame(
 
     # Packet completion first, but starvation age outranks raw link quality.
     # This prevents the same high-SNR microphones winning every consecutive frame.
-    tie_order = np.random.default_rng(config.seed + 1).permutation(config.microphones)
+    tie_seed = config.seed + 1 if tie_breaker_seed is None else tie_breaker_seed
+    tie_order = np.random.default_rng(tie_seed).permutation(config.microphones)
     tie_rank = np.empty(config.microphones, dtype=np.int64)
     tie_rank[tie_order] = np.arange(config.microphones, dtype=np.int64)
     median_cqi = np.median(estimated_snr, axis=1)
