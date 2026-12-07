@@ -104,8 +104,14 @@
           </div>
 
           <div class="control-group two-col">
-            <div><label for="taps">Multipath taps</label><select id="taps"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></div>
-            <div><label for="maxDelay">Maximum chip delay</label><select id="maxDelay"><option value="0">0 chips</option><option value="2">2 chips</option><option value="4" selected>4 chips</option><option value="8">8 chips</option></select></div>
+            <div>
+              <div class="control-title"><label for="taps">Multipath taps</label><output id="tapsValue">3</output></div>
+              <select id="taps"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select>
+            </div>
+            <div>
+              <div class="control-title"><label for="maxDelay">Maximum chip delay</label><output id="maxDelayValue">4 chips</output></div>
+              <select id="maxDelay"><option value="0">0 chips</option><option value="2">2 chips</option><option value="4" selected>4 chips</option><option value="8">8 chips</option></select>
+            </div>
           </div>
 
           <div class="control-group">
