@@ -113,9 +113,10 @@ class OFDMAChannelRealization:
 
     @property
     def coherence_bandwidth_approx_hz(self) -> float:
-        if self.config.max_delay_us <= 0.0:
+        maximum_realized_delay_us = float(self.tap_delays_us[-1])
+        if maximum_realized_delay_us <= 0.0:
             return float("inf")
-        return 1.0 / (self.config.max_delay_us * 1e-6)
+        return 1.0 / (maximum_realized_delay_us * 1e-6)
 
     def summary(self) -> dict[str, Any]:
         true = self.true_snr_by_resource_block_db
@@ -138,7 +139,7 @@ class OFDMAChannelRealization:
                 else 0.0
             ),
             "cyclic_prefix_covers_configured_max_delay": (
-                self.config.cyclic_prefix_us >= self.config.max_delay_us
+                self.config.cyclic_prefix_us >= float(self.tap_delays_us[-1])
             ),
             "tap_delays_us": self.tap_delays_us.tolist(),
             "normalized_tap_powers": self.normalized_tap_powers.tolist(),
