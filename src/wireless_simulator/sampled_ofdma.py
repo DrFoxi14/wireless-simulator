@@ -16,6 +16,14 @@ import numpy as np
 
 from .adaptive_ofdma import AdaptiveOFDMAScheduleResult, MCS_PROFILES, schedule_adaptive_ofdma_frame
 from .channel import thermal_noise_dbm
+from .fec import (
+    CRC16_BITS,
+    FEC_TAIL_BITS,
+    append_crc16,
+    convolutional_encode_rate_matched,
+    verify_crc16,
+    viterbi_decode_rate_matched,
+)
 from .ofdma_channel import OFDMALinkConfig, OFDMAChannelRealization
 
 
@@ -32,6 +40,12 @@ class SampledOFDMResult:
     received_noise_power_dbm_over_sample_rate: float
     data_bits_tested: int
     data_bit_errors: int
+    fec_decoded_bits: int
+    fec_bit_errors: int
+    crc_packets_tested: int
+    crc_packets_passed: int
+    crc_packet_success_rate: float
+    packet_delivery_rate: float
     raw_ber_pre_fec: float
     data_symbols_tested: int
     data_symbol_errors: int
@@ -80,6 +94,7 @@ class SampledOFDMResult:
                 "resource_units_successful_by_cqi": self.schedule.successful_resource_units,
                 "resource_units_failed_by_cqi": self.schedule.failed_resource_units,
                 "packet_bits_per_microphone": self.schedule.packet_bits_per_microphone,
+                "packet_integrity_overhead_bits": {"crc16": CRC16_BITS, "convolutional_tail": FEC_TAIL_BITS},
                 "ideal_resource_units_per_packet": (
                     self.schedule.resource_units_per_microphone_ideal
                 ),
@@ -95,6 +110,15 @@ class SampledOFDMResult:
                 "data_bits_tested": self.data_bits_tested,
                 "data_bit_errors": self.data_bit_errors,
                 "raw_ber_pre_fec": self.raw_ber_pre_fec,
+                "fec_model": "K=7 rate-1/2 convolutional mother code, punctured to the scheduled coded-bit budget; hard-decision Viterbi decoding",
+                "fec_decoded_bits": self.fec_decoded_bits,
+                "fec_bit_errors_after_viterbi": self.fec_bit_errors,
+                "fec_ber_after_viterbi": self.fec_bit_errors / self.fec_decoded_bits if self.fec_decoded_bits else 0.0,
+                "crc_packets_tested": self.crc_packets_tested,
+                "crc_packets_passed": self.crc_packets_passed,
+                "crc_packet_success_rate": self.crc_packet_success_rate,
+                "crc_packet_error_rate": 1.0 - self.crc_packet_success_rate if self.crc_packets_tested else 0.0,
+                "packet_delivery_rate_all_microphones": self.packet_delivery_rate,
                 "data_symbols_tested": self.data_symbols_tested,
                 "data_symbol_errors": self.data_symbol_errors,
                 "evm_rms": self.evm_rms,
@@ -246,6 +270,46 @@ def simulate_sampled_ofdma_frame(
     data_positions = np.asarray(config.data_subcarrier_indices, dtype=int)
     mcs_lookup = {profile.name: profile for profile in MCS_PROFILES}
 
+    # Build one packet per microphone, append CRC, and encode to its exact
+    # allocated data-bit budget. The six trellis tail bits are budgeted by
+    # the scheduler and are not part of the CRC-protected packet payload.
+    packet_rng = np.random.default_rng(config.seed + 211 + frame_index * 104729)
+    packet_contexts: list[dict[str, Any]] = []
+    for user_index in range(config.microphones):
+        raw_capacity = 0
+        for symbol_index in range(uplink_symbols):
+            for rb_index, owner in enumerate(schedule.resource_grid[symbol_index]):
+                if owner != user_index + 1:
+                    continue
+                mcs_name = schedule.mcs_grid[symbol_index][rb_index]
+                if not mcs_name:
+                    raise ArithmeticError("Allocated resource block has no MCS")
+                modulation_bits = mcs_lookup[mcs_name].modulation_bits_per_symbol
+                raw_capacity += data_positions.size * modulation_bits
+
+        packet_payload_bit_count = (
+            schedule.packet_bits_per_microphone - CRC16_BITS - FEC_TAIL_BITS
+        )
+        if packet_payload_bit_count < 1:
+            raise ArithmeticError("Packet budget is too small for CRC and FEC termination")
+        payload_bits = packet_rng.integers(
+            0, 2, size=packet_payload_bit_count, dtype=np.uint8
+        )
+        packet_bits = append_crc16(payload_bits)
+        coded_stream, puncture_mask, coded_bit_count = (
+            convolutional_encode_rate_matched(packet_bits, raw_capacity)
+        )
+        packet_contexts.append(
+            {
+                "payload_bit_count": packet_payload_bit_count,
+                "packet_bits": packet_bits,
+                "coded_stream": coded_stream,
+                "puncture_mask": puncture_mask,
+                "coded_bit_count": coded_bit_count,
+                "raw_capacity": raw_capacity,
+            }
+        )
+
     tx_power_mw = 10.0 ** (config.tx_power_dbm / 10.0)
     # One RB is active per portable per symbol, so its configured power is
     # distributed over that RB's 12 tones, including pilot and data tones.
@@ -257,6 +321,8 @@ def simulate_sampled_ofdma_frame(
     for user_index in range(config.microphones):
         tx_wave = np.zeros(frame_samples, dtype=np.complex128)
         user_records: list[dict[str, Any]] = []
+        coded_cursor = 0
+        coded_stream = packet_contexts[user_index]["coded_stream"]
 
         for symbol_index in range(uplink_symbols):
             owned_rbs = [
@@ -287,7 +353,10 @@ def simulate_sampled_ofdma_frame(
                 np.asarray([-1.0, 1.0]), size=pilot_positions.size
             ).astype(np.complex128)
             bit_count = data_positions.size * modulation_bits
-            bits = rng.integers(0, 2, size=bit_count, dtype=np.uint8)
+            bits = coded_stream[coded_cursor : coded_cursor + bit_count]
+            if bits.size != bit_count:
+                raise ArithmeticError("FEC coded stream is shorter than its allocated resource grid")
+            coded_cursor += bit_count
             data_symbols = qam_modulate(bits, modulation_bits)
 
             pilot_bins = rb_bins[pilot_positions]
@@ -356,6 +425,9 @@ def simulate_sampled_ofdma_frame(
     user_evm_errors = np.zeros(config.microphones, dtype=float)
     user_evm_references = np.zeros(config.microphones, dtype=float)
     block_rows: list[dict[str, Any]] = []
+    received_coded_by_user: list[list[np.ndarray]] = [
+        [] for _ in range(config.microphones)
+    ]
     pilot_cqi_sum = np.zeros(
         (config.microphones, channel.resource_blocks), dtype=float
     )
@@ -418,6 +490,7 @@ def simulate_sampled_ofdma_frame(
             int(record["modulation_bits"]),
         )
         transmitted_bits = record["bits"]
+        received_coded_by_user[user].append(decoded_bits)
         errors = int(np.count_nonzero(decoded_bits != transmitted_bits))
         bits_count = int(transmitted_bits.size)
         symbol_bit_errors = np.any(
@@ -471,16 +544,69 @@ def simulate_sampled_ofdma_frame(
         )
 
     users: list[dict[str, Any]] = []
+    fec_decoded_bits = 0
+    fec_bit_errors = 0
+    crc_packets_tested = 0
+    crc_packets_passed = 0
     for user_index, schedule_row in enumerate(schedule.users):
         count = int(user_bit_counts[user_index])
         errors = int(user_bit_errors[user_index])
         evm = sqrt(
             user_evm_errors[user_index] / max(user_evm_references[user_index], 1e-30)
         )
+        context = packet_contexts[user_index]
+        scheduler_complete = bool(schedule_row["packet_complete"])
+        crc_ok: bool | None = None
+        decoded_count = 0
+        decoded_errors = 0
+        packet_delivered = False
+
+        if scheduler_complete:
+            puncture_mask = context["puncture_mask"]
+            if puncture_mask is None:
+                raise ArithmeticError("A scheduler-complete packet has no decodable FEC codeword")
+            received_stream_parts = received_coded_by_user[user_index]
+            received_stream = (
+                np.concatenate(received_stream_parts)
+                if received_stream_parts
+                else np.empty(0, dtype=np.uint8)
+            )
+            coded_count = int(np.count_nonzero(puncture_mask))
+            if received_stream.size < coded_count:
+                raise ArithmeticError("Received coded stream is shorter than its FEC puncture mask")
+            decoded_packet = viterbi_decode_rate_matched(
+                received_stream[:coded_count],
+                int(context["packet_bits"].size),
+                puncture_mask,
+            )
+            decoded_count = int(decoded_packet.size)
+            decoded_errors = int(
+                np.count_nonzero(decoded_packet != context["packet_bits"])
+            )
+            crc_ok = verify_crc16(decoded_packet)
+            packet_delivered = bool(crc_ok)
+            crc_packets_tested += 1
+            crc_packets_passed += int(packet_delivered)
+            fec_decoded_bits += decoded_count
+            fec_bit_errors += decoded_errors
+
         users.append(
             {
                 "microphone_id": user_index + 1,
-                "packet_complete": schedule_row["packet_complete"],
+                "packet_complete": packet_delivered,
+                "scheduler_packet_complete": scheduler_complete,
+                "packet_crc_tested": scheduler_complete,
+                "packet_crc_ok": crc_ok,
+                "packet_delivered": packet_delivered,
+                "packet_payload_bits": int(context["payload_bit_count"]),
+                "packet_bits_with_crc": int(context["packet_bits"].size),
+                "fec_effective_code_rate": (
+                    int(context["packet_bits"].size) / int(context["coded_bit_count"])
+                    if scheduler_complete and int(context["coded_bit_count"]) else None
+                ),
+                "fec_decoded_bits": decoded_count,
+                "fec_bit_errors": decoded_errors,
+                "fec_ber": decoded_errors / decoded_count if decoded_count else 0.0,
                 "completion_latency_ms": schedule_row["completion_latency_ms"],
                 "resource_units_allocated": schedule_row["resource_units_allocated"],
                 "data_bits_tested": count,
@@ -491,6 +617,11 @@ def simulate_sampled_ofdma_frame(
                 "evm_rms": evm if count else 0.0,
             }
         )
+
+    crc_packet_success_rate = (
+        crc_packets_passed / crc_packets_tested if crc_packets_tested else 0.0
+    )
+    packet_delivery_rate = crc_packets_passed / config.microphones
 
     total_elements = pilot_resource_elements + data_resource_elements
     pilot_fraction = pilot_resource_elements / total_elements if total_elements else 0.0
@@ -511,6 +642,12 @@ def simulate_sampled_ofdma_frame(
         received_noise_power_dbm_over_sample_rate=float(noise_power_dbm),
         data_bits_tested=data_bits_tested,
         data_bit_errors=data_bit_errors,
+        fec_decoded_bits=fec_decoded_bits,
+        fec_bit_errors=fec_bit_errors,
+        crc_packets_tested=crc_packets_tested,
+        crc_packets_passed=crc_packets_passed,
+        crc_packet_success_rate=crc_packet_success_rate,
+        packet_delivery_rate=packet_delivery_rate,
         raw_ber_pre_fec=data_bit_errors / data_bits_tested if data_bits_tested else 0.0,
         data_symbols_tested=data_symbols_tested,
         data_symbol_errors=data_symbol_errors,
