@@ -103,7 +103,8 @@ class AdaptiveOFDMAScheduleResult:
                 "A resource unit succeeds when its true simulated SNR meets the selected MCS threshold; this hard threshold is not a BLER curve.",
                 "A static tapped-delay channel is held constant over one 5 ms frame.",
                 "The scheduler includes explicit pilot-carrier overhead but does not implement a pilot-based feedback loop, FEC decoder, or audio codec.",
-                "Within a single frame, the scheduler prioritizes packet completion by median estimated CQI; it is not a multi-frame proportional-fair scheduler.",
+                "The scheduler prioritizes service age first, then median estimated or pilot-feedback CQI; it is not a full proportional-fair optimizer.",
+                "When CQI feedback is supplied, unmeasured user/resource-block pairs may retain stale CQI until a pilot observation updates them.",
             ],
         }
 
@@ -175,7 +176,22 @@ def schedule_adaptive_ofdma_frame(
     packet_bits = int(ceil(required_rate * frame_s - 1e-12))
 
     true_snr = channel.true_snr_by_resource_block_db
-    estimated_snr = channel.estimated_snr_by_resource_block_db
+    if cqi_feedback_snr_db is None:
+        estimated_snr = channel.estimated_snr_by_resource_block_db
+    else:
+        estimated_snr = np.asarray(cqi_feedback_snr_db, dtype=float)
+        if estimated_snr.shape != true_snr.shape:
+            raise ValueError("CQI feedback must have shape (microphones, resource_blocks)")
+        if not np.all(np.isfinite(estimated_snr)):
+            raise ValueError("CQI feedback must contain only finite SNR values")
+    if service_age_frames is None:
+        service_age = np.zeros(config.microphones, dtype=np.int64)
+    else:
+        service_age = np.asarray(service_age_frames, dtype=np.int64)
+        if service_age.shape != (config.microphones,):
+            raise ValueError("service_age_frames must have one value per microphone")
+        if np.any(service_age < 0):
+            raise ValueError("service_age_frames cannot contain negative values")
     mcs_index = np.full(estimated_snr.shape, -1, dtype=np.int16)
     selected_threshold = np.full(estimated_snr.shape, np.inf, dtype=float)
     bits_per_unit = np.zeros(estimated_snr.shape, dtype=np.int64)
@@ -315,6 +331,8 @@ def schedule_adaptive_ofdma_frame(
         users.append(
             {
                 "microphone_id": user_index + 1,
+                "service_age_frames_at_scheduling": int(service_age[user_index]),
+                "median_scheduler_cqi_db": float(median_cqi[user_index]),
                 "distance_m": float(channel.distances_m[user_index]),
                 "received_power_dbm": float(channel.received_power_dbm[user_index]),
                 "median_true_snr_db": float(np.median(true_snr[user_index])),
