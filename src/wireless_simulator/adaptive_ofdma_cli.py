@@ -42,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     with users_path.open("w", newline="", encoding="utf-8") as handle:
         fieldnames = [
             "microphone_id",
+            "service_age_frames_at_scheduling",
+            "median_scheduler_cqi_db",
             "distance_m",
             "received_power_dbm",
             "median_true_snr_db",
