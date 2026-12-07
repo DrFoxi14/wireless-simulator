@@ -40,28 +40,25 @@
 - Raw QAM bit-error rate, EVM and channel-estimation NMSE measurement.
 - Deterministic 6 MHz and 8 MHz full-scale reference experiments in CI.
 
-## v0.6 — Multi-frame pilot-CQI feedback loop and service-age fairness (implemented, limited)
+## v0.6 — Packet integrity and basic FEC (implemented, limited)
+
+- CRC-16/CCITT-FALSE packet generation and receiver validation.
+- K=7 rate-1/2 convolutional mother code with deterministic puncturing/rate matching.
+- Max-log QAM LLR generation and soft-decision Viterbi decoding.
+- Separate scheduler-completion, post-Viterbi bit-error, and CRC-verified packet-delivery metrics.
+- Project-defined coding mask; no claim of standardized WMAS coding or product-grade BLER.
+
+## v0.7 — Multi-frame CQI feedback and distributed receive selection (implemented, limited)
 
 - Feed per-user/per-RB pilot-derived CQI into the next scheduling frame.
 - Keep stale CQI for resource blocks not observed in the previous frame and track feedback age.
 - Evolve diffuse multipath taps across frames using a correlated complex AR(1) block-fading model.
 - Prioritize service age before CQI so the same high-SNR microphones do not win every frame.
-- Track scheduler-complete packets separately from CRC-verified packet delivery.
 - Use CRC-verified delivery for per-user service age, service counts and Jain fairness.
 - Run 1,000-microphone multi-frame 6 MHz and 8 MHz reference studies in CI.
 - Optional per-portable residual CFO injection and measured inter-carrier/inter-user interference in the sampled OFDM receiver.
 - Multiple receive-site channels and sampled receiver chains, stable primary-site CQI association, and per-packet CRC selection diversity.
 - Selection diversity is not coherent MRC, LLR combining, or spatial multiplexing; site timing, fronthaul and synchronization remain unmodeled.
-- CFO estimation/correction, phase noise, Doppler, timing advance, retransmission and queueing remain next.
-- Add time-varying frequency-selective fading, packet error and outage curves at 32, 64, 128, 256, 500 and 1,000 devices.
-
-## v0.7 — Packet integrity and basic FEC (implemented, limited)
-
-- CRC-16/CCITT-FALSE packet generation and receiver validation.
-- K=7 rate-1/2 convolutional mother code with deterministic puncturing/rate matching.
-- Max-log QAM LLR generation, soft-decision Viterbi decoding, and separate scheduler-completion versus CRC-verified delivery metrics.
-- Multi-frame fairness based on decoded, CRC-verified packets.
-- Project-defined coding mask; no claim of standardized WMAS coding or product-grade BLER.
 
 ## v0.8 — Audio transport and quality
 
