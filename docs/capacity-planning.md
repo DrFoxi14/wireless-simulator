@@ -116,6 +116,19 @@ There are two distinct targets:
 
 If the non-negotiable requirement is **1,000 simultaneous, high-quality, low-latency audio streams on one 6–8 MHz RF carrier**, the project must prove the required net spectral efficiency and link margin first. The current planning case says that requirement is not met. It is better to expose that limit than to make a simulator report an impressive but physically unsupported user count.
 
+## External engineering and deployment reality checks
+
+ETSI TR 103 450 describes the same basic architecture that this project should investigate: one WMAS base coordinates all portable devices, and the audio links share one physical wideband RF channel. It identifies TDMA/TDD and FDMA as possible resource-sharing methods, with OFDMA also discussed. In TDMA/TDD, devices take assigned time slots; the report notes that non-overlapping portable transmissions avoid intermodulation between those portable transmitters. The cost is demanding time/phase synchronization between uplink and downlink. The same report explicitly describes a trade-off among audio quality, robustness, working range, and number of simultaneously operated audio channels. See ETSI TR 103 450, clauses 5 and 7.2.5–7.2.6.
+
+This supports our choice to investigate a **centrally scheduled TDMA/TDD wideband carrier first**, rather than trying to let 1,000 unsynchronized transmitters emit continuously under different spreading codes. It does not mean TDMA is automatically best in every venue: guard intervals, synchronization error, uplink/downlink ratio, power limits, and multipath all need to be modeled.
+
+A useful commercial reality check is Shure's published Axient Digital High Density figure of up to 47 active channels per 6 MHz TV band (63 per 8 MHz). This is a product-specific claim, not a directly comparable benchmark for our assumed 96 kbit/s encoded stream or our analytical MCS. Still, it is a useful reminder that real-world systems need spectrum margin, link margin, frequency coordination, and coexistence—not just enough raw bit capacity on paper.
+
+For Romania, the ANCOM RO-IR MICRO Edition 5/2025 document lists 470–574 MHz and 582–694 MHz for the relevant microphone interface, while its change history states that 574–582 MHz requires licensing. The document also lists other PMSE/microphone ranges. These are tuning/regulatory ranges, not a promise that the whole span is clean, contiguous or available at a particular venue. Existing TV use, local coordination, exact interface conditions, device conformity, and any required authorization still matter. The simulator must therefore accept a venue-specific measured/cleared spectrum plan rather than assuming that all nominal tuning range is available.
+
+**Implication for the target:** tens of channels in one 6–8 MHz carrier are supported by public technical and product references. Hundreds in one carrier require a major step in per-channel audio efficiency and radio architecture, and 1,000 in one carrier is not supported by the evidence gathered here. A more credible research target is 100–1,000 active microphone endpoints managed by one coordinated system across several wideband carriers and/or genuinely isolated spatial zones, while preserving a shared broader PMSE band and a centralized wired audio network.
+
+
 ## Implementation boundary
 
 The planner is analytical. It does not claim:
