@@ -33,7 +33,15 @@ It reports the per-carrier capacity and nominal number of carriers required for:
 - DSSS/CDMA under a simplified equal-power interference bound;
 - narrowband FDMA.
 
-The scenario is deliberately explicit about bitrate, packet headers, MCS, FEC, PHY overhead, uplink time, guard intervals, and reserved capacity. Change those assumptions and rerun. See [docs/capacity-planning.md](docs/capacity-planning.md) for the architecture and equations.
+The scenario is deliberately explicit about bitrate, packet headers, MCS, FEC, PHY overhead, uplink time, guard intervals, and reserved capacity. Change those assumptions and rerun.
+
+To inspect the actual TDMA/TDD slot positions and per-frame packet deadlines:
+
+```bash
+wireless-tdma-frame --config configs/wmas_1000_6mhz.json --out results/wmas_1000_6mhz/tdma-frame.json
+```
+
+See [docs/capacity-planning.md](docs/capacity-planning.md) for the architecture, equations, reference limits, and model boundaries.
 
 ## Browser lab / GitHub Pages
 
