@@ -480,34 +480,30 @@ def simulate_sampled_ofdma_frame(
     ) * sqrt(noise_variance_mw / 2.0)
     receiver_by_site += noise
 
-    data_bits_tested = 0
-    data_bit_errors = 0
-    data_symbols_tested = 0
-    data_symbol_errors = 0
+    site_count = config.receiver_site_count
+    primary_sites = channel.selected_receiver_site_by_user.astype(np.int64)
+    user_bit_counts = np.zeros((site_count, config.microphones), dtype=np.int64)
+    user_bit_errors = np.zeros((site_count, config.microphones), dtype=np.int64)
+    user_symbol_counts = np.zeros((site_count, config.microphones), dtype=np.int64)
+    user_symbol_errors = np.zeros((site_count, config.microphones), dtype=np.int64)
+    user_evm_errors = np.zeros((site_count, config.microphones), dtype=float)
+    user_evm_references = np.zeros((site_count, config.microphones), dtype=float)
+    channel_error_energy = np.zeros((site_count, config.microphones), dtype=float)
+    channel_reference_energy = np.zeros((site_count, config.microphones), dtype=float)
+    pilot_error_energy = np.zeros((site_count, config.microphones), dtype=float)
+    pilot_reference_energy = np.zeros((site_count, config.microphones), dtype=float)
+    block_rows: list[dict[str, Any]] = []
+    received_coded_llrs_by_site_user: list[list[list[np.ndarray]]] = [
+        [[] for _ in range(config.microphones)] for _ in range(site_count)
+    ]
+    pilot_cqi_sum_by_site = np.zeros(
+        (site_count, config.microphones, channel.resource_blocks), dtype=float
+    )
+    pilot_cqi_count_by_site = np.zeros(
+        (site_count, config.microphones, channel.resource_blocks), dtype=np.int64
+    )
     pilot_resource_elements = 0
     data_resource_elements = 0
-    evm_error_energy = 0.0
-    evm_reference_energy = 0.0
-    channel_error_energy = 0.0
-    channel_reference_energy = 0.0
-    pilot_error_energy = 0.0
-    pilot_reference_energy = 0.0
-    user_bit_counts = np.zeros(config.microphones, dtype=np.int64)
-    user_bit_errors = np.zeros(config.microphones, dtype=np.int64)
-    user_symbol_counts = np.zeros(config.microphones, dtype=np.int64)
-    user_symbol_errors = np.zeros(config.microphones, dtype=np.int64)
-    user_evm_errors = np.zeros(config.microphones, dtype=float)
-    user_evm_references = np.zeros(config.microphones, dtype=float)
-    block_rows: list[dict[str, Any]] = []
-    received_coded_llrs_by_user: list[list[np.ndarray]] = [
-        [] for _ in range(config.microphones)
-    ]
-    pilot_cqi_sum = np.zeros(
-        (config.microphones, channel.resource_blocks), dtype=float
-    )
-    pilot_cqi_count = np.zeros(
-        (config.microphones, channel.resource_blocks), dtype=np.int64
-    )
     tx_power_for_cqi_mw = 10.0 ** (config.tx_power_dbm / 10.0)
     noise_power_per_rb_mw = 10.0 ** (channel.noise_power_dbm / 10.0)
 
@@ -516,164 +512,272 @@ def simulate_sampled_ofdma_frame(
         symbol_index = int(record["symbol_index"])
         rb_index = int(record["resource_block"])
         start = symbol_index * symbol_samples + cp_samples
-        received_symbol = receiver[start : start + fft_size]
-        received_fft = np.fft.fft(received_symbol)
-        normalized_fft = received_fft / tx_scale
+        for site_index in range(site_count):
+            received_symbol = receiver_by_site[
+                site_index, start : start + fft_size
+            ]
+            received_fft = np.fft.fft(received_symbol)
+            normalized_fft = received_fft / tx_scale
 
-        pilot_ls = normalized_fft[record["pilot_bins"]] / record["pilot_values"]
-        h_estimated = _interpolate_pilot_channel(
-            pilot_positions,
-            pilot_ls,
-            rb_width,
-        )
-        global_indices = record["global_subcarrier_indices"]
-        path_gain_amplitude = 10.0 ** (
-            (
-                channel.received_power_dbm[user] - config.tx_power_dbm
-            ) / 20.0
-        )
-        h_true = path_gain_amplitude * channel.channel_response[user, global_indices]
-        h_estimated_data = h_estimated[data_positions]
-        h_true_data = h_true[data_positions]
-        estimated_rb_signal_power = (
-            tx_power_for_cqi_mw * float(np.mean(np.abs(h_estimated) ** 2))
-        )
-        pilot_cqi_db = 10.0 * np.log10(
-            max(estimated_rb_signal_power, 1e-30)
-            / max(noise_power_per_rb_mw, 1e-30)
-        )
-        pilot_cqi_sum[user, rb_index] += pilot_cqi_db
-        pilot_cqi_count[user, rb_index] += 1
+            pilot_ls = (
+                normalized_fft[record["pilot_bins"]] / record["pilot_values"]
+            )
+            h_estimated = _interpolate_pilot_channel(
+                pilot_positions,
+                pilot_ls,
+                rb_width,
+            )
+            global_indices = record["global_subcarrier_indices"]
+            path_gain_amplitude = 10.0 ** (
+                (
+                    channel.received_power_dbm_by_site_user[
+                        site_index, user
+                    ] - config.tx_power_dbm
+                ) / 20.0
+            )
+            h_true = path_gain_amplitude * channel.channel_response_by_site_user[
+                site_index, user, global_indices
+            ]
+            h_estimated_data = h_estimated[data_positions]
+            h_true_data = h_true[data_positions]
+            estimated_rb_signal_power = (
+                tx_power_for_cqi_mw * float(np.mean(np.abs(h_estimated) ** 2))
+            )
+            pilot_cqi_db = 10.0 * np.log10(
+                max(estimated_rb_signal_power, 1e-30)
+                / max(noise_power_per_rb_mw, 1e-30)
+            )
+            pilot_cqi_sum_by_site[site_index, user, rb_index] += pilot_cqi_db
+            pilot_cqi_count_by_site[site_index, user, rb_index] += 1
 
-        channel_error_energy += float(
-            np.sum(np.abs(h_estimated_data - h_true_data) ** 2)
-        )
-        channel_reference_energy += float(np.sum(np.abs(h_true_data) ** 2))
-        pilot_true = h_true[pilot_positions]
-        pilot_error_energy += float(np.sum(np.abs(pilot_ls - pilot_true) ** 2))
-        pilot_reference_energy += float(np.sum(np.abs(pilot_true) ** 2))
+            channel_error_energy[site_index, user] += float(
+                np.sum(np.abs(h_estimated_data - h_true_data) ** 2)
+            )
+            channel_reference_energy[site_index, user] += float(
+                np.sum(np.abs(h_true_data) ** 2)
+            )
+            pilot_true = h_true[pilot_positions]
+            pilot_error_energy[site_index, user] += float(
+                np.sum(np.abs(pilot_ls - pilot_true) ** 2)
+            )
+            pilot_reference_energy[site_index, user] += float(
+                np.sum(np.abs(pilot_true) ** 2)
+            )
 
-        safe_channel = np.where(
-            np.abs(h_estimated_data) > 1e-12,
-            h_estimated_data,
-            1e-12 + 0.0j,
-        )
-        equalized = normalized_fft[record["data_bins"]] / safe_channel
-        equalized_noise_variance = (
-            fft_size * noise_variance_mw
-            / (tx_scale**2 * np.maximum(np.abs(safe_channel) ** 2, 1e-24))
-        )
-        received_llrs = qam_demodulate_llr(
-            equalized,
-            int(record["modulation_bits"]),
-            equalized_noise_variance,
-        )
-        decoded_bits = (received_llrs < 0.0).astype(np.uint8)
-        transmitted_bits = record["bits"]
-        received_coded_llrs_by_user[user].append(received_llrs)
-        errors = int(np.count_nonzero(decoded_bits != transmitted_bits))
-        bits_count = int(transmitted_bits.size)
-        symbol_bit_errors = np.any(
-            decoded_bits.reshape(-1, int(record["modulation_bits"]))
-            != transmitted_bits.reshape(-1, int(record["modulation_bits"])),
-            axis=1,
-        )
-        symbol_errors = int(np.count_nonzero(symbol_bit_errors))
-        evm_delta = equalized - record["data_symbols"]
-        evm_energy = float(np.sum(np.abs(evm_delta) ** 2))
-        reference_energy = float(np.sum(np.abs(record["data_symbols"]) ** 2))
+            safe_channel = np.where(
+                np.abs(h_estimated_data) > 1e-12,
+                h_estimated_data,
+                1e-12 + 0.0j,
+            )
+            equalized = normalized_fft[record["data_bins"]] / safe_channel
+            equalized_noise_variance = (
+                fft_size * noise_variance_mw
+                / (tx_scale**2 * np.maximum(np.abs(safe_channel) ** 2, 1e-24))
+            )
+            received_llrs = qam_demodulate_llr(
+                equalized,
+                int(record["modulation_bits"]),
+                equalized_noise_variance,
+            )
+            decoded_bits = (received_llrs < 0.0).astype(np.uint8)
+            transmitted_bits = record["bits"]
+            received_coded_llrs_by_site_user[site_index][user].append(
+                received_llrs
+            )
+            errors = int(np.count_nonzero(decoded_bits != transmitted_bits))
+            bits_count = int(transmitted_bits.size)
+            symbol_bit_errors = np.any(
+                decoded_bits.reshape(-1, int(record["modulation_bits"]))
+                != transmitted_bits.reshape(-1, int(record["modulation_bits"])),
+                axis=1,
+            )
+            symbol_errors = int(np.count_nonzero(symbol_bit_errors))
+            evm_delta = equalized - record["data_symbols"]
+            evm_energy = float(np.sum(np.abs(evm_delta) ** 2))
+            reference_energy = float(
+                np.sum(np.abs(record["data_symbols"]) ** 2)
+            )
 
-        data_bits_tested += bits_count
-        data_bit_errors += errors
-        data_symbols_tested += int(record["data_symbols"].size)
-        data_symbol_errors += symbol_errors
-        pilot_resource_elements += len(pilot_positions)
-        data_resource_elements += len(data_positions)
-        evm_error_energy += evm_energy
-        evm_reference_energy += reference_energy
-        user_bit_counts[user] += bits_count
-        user_bit_errors[user] += errors
-        user_symbol_counts[user] += int(record["data_symbols"].size)
-        user_symbol_errors[user] += symbol_errors
-        user_evm_errors[user] += evm_energy
-        user_evm_references[user] += reference_energy
+            user_bit_counts[site_index, user] += bits_count
+            user_bit_errors[site_index, user] += errors
+            user_symbol_counts[site_index, user] += int(
+                record["data_symbols"].size
+            )
+            user_symbol_errors[site_index, user] += symbol_errors
+            user_evm_errors[site_index, user] += evm_energy
+            user_evm_references[site_index, user] += reference_energy
+            if site_index == 0:
+                pilot_resource_elements += len(pilot_positions)
+                data_resource_elements += len(data_positions)
 
-        block_rows.append(
-            {
-                "microphone_id": user + 1,
-                "ofdm_symbol": symbol_index + 1,
-                "resource_block": rb_index + 1,
-                "mcs": record["mcs"],
-                "true_cqi_snr_db": float(
-                    channel.true_snr_by_resource_block_db[user, rb_index]
-                ),
-                "pilot_estimated_cqi_snr_db": float(pilot_cqi_db),
-                "pilot_channel_estimation_nmse": float(
-                    np.sum(np.abs(pilot_ls - pilot_true) ** 2)
-                    / max(np.sum(np.abs(pilot_true) ** 2), 1e-30)
-                ),
-                "data_channel_estimation_nmse": float(
-                    np.sum(np.abs(h_estimated_data - h_true_data) ** 2)
-                    / max(np.sum(np.abs(h_true_data) ** 2), 1e-30)
-                ),
-                "raw_data_bits": bits_count,
-                "raw_bit_errors_pre_fec": errors,
-                "data_symbol_errors": symbol_errors,
-                "evm_rms": sqrt(evm_energy / max(reference_energy, 1e-30)),
-            }
-        )
+            block_rows.append(
+                {
+                    "microphone_id": user + 1,
+                    "receiver_site_index": site_index + 1,
+                    "selected_for_packet": False,
+                    "ofdm_symbol": symbol_index + 1,
+                    "resource_block": rb_index + 1,
+                    "mcs": record["mcs"],
+                    "true_cqi_snr_db": float(
+                        channel.true_snr_by_site_user_rb_db[
+                            site_index, user, rb_index
+                        ]
+                    ),
+                    "pilot_estimated_cqi_snr_db": float(pilot_cqi_db),
+                    "pilot_channel_estimation_nmse": float(
+                        np.sum(np.abs(pilot_ls - pilot_true) ** 2)
+                        / max(np.sum(np.abs(pilot_true) ** 2), 1e-30)
+                    ),
+                    "data_channel_estimation_nmse": float(
+                        np.sum(np.abs(h_estimated_data - h_true_data) ** 2)
+                        / max(np.sum(np.abs(h_true_data) ** 2), 1e-30)
+                    ),
+                    "raw_data_bits": bits_count,
+                    "raw_bit_errors_pre_fec": errors,
+                    "data_symbol_errors": symbol_errors,
+                    "evm_rms": sqrt(
+                        evm_energy / max(reference_energy, 1e-30)
+                    ),
+                }
+            )
+
+    pilot_cqi_by_site = np.full(
+        (site_count, config.microphones, channel.resource_blocks),
+        np.nan,
+        dtype=float,
+    )
+    measured_by_site = pilot_cqi_count_by_site > 0
+    pilot_cqi_by_site[measured_by_site] = (
+        pilot_cqi_sum_by_site[measured_by_site]
+        / pilot_cqi_count_by_site[measured_by_site]
+    )
+
+    # Keep feedback tied to each microphone's stable primary site. This avoids
+    # applying stale CQI measured by one receiver to a different receiver.
+    user_indices = np.arange(config.microphones)
+    pilot_cqi_matrix = pilot_cqi_by_site[primary_sites, user_indices, :]
 
     users: list[dict[str, Any]] = []
     fec_decoded_bits = 0
     fec_bit_errors = 0
     crc_packets_tested = 0
     crc_packets_passed = 0
+    selected_sites_for_packet = primary_sites.copy()
+
     for user_index, schedule_row in enumerate(schedule.users):
-        count = int(user_bit_counts[user_index])
-        errors = int(user_bit_errors[user_index])
-        evm = sqrt(
-            user_evm_errors[user_index] / max(user_evm_references[user_index], 1e-30)
-        )
         context = packet_contexts[user_index]
         scheduler_complete = bool(schedule_row["packet_complete"])
-        crc_ok: bool | None = None
-        decoded_count = 0
-        decoded_errors = 0
-        packet_delivered = False
+        primary_site = int(primary_sites[user_index])
+        site_candidates: list[dict[str, Any]] = []
 
         if scheduler_complete:
             puncture_mask = context["puncture_mask"]
             if puncture_mask is None:
-                raise ArithmeticError("A scheduler-complete packet has no decodable FEC codeword")
-            received_stream_parts = received_coded_llrs_by_user[user_index]
-            received_stream = (
-                np.concatenate(received_stream_parts)
-                if received_stream_parts
-                else np.empty(0, dtype=np.float64)
-            )
+                raise ArithmeticError(
+                    "A scheduler-complete packet has no decodable FEC codeword"
+                )
             coded_count = int(np.count_nonzero(puncture_mask))
-            if received_stream.size < coded_count:
-                raise ArithmeticError("Received coded LLR stream is shorter than its FEC puncture mask")
-            decoded_packet = viterbi_decode_rate_matched_soft(
-                received_stream[:coded_count],
-                int(context["packet_bits"].size),
-                puncture_mask,
+            for site_index in range(site_count):
+                received_parts = received_coded_llrs_by_site_user[
+                    site_index
+                ][user_index]
+                received_stream = (
+                    np.concatenate(received_parts)
+                    if received_parts
+                    else np.empty(0, dtype=np.float64)
+                )
+                if received_stream.size < coded_count:
+                    raise ArithmeticError(
+                        "Receiver site has fewer coded LLRs than the packet puncture mask"
+                    )
+                decoded_packet = viterbi_decode_rate_matched_soft(
+                    received_stream[:coded_count],
+                    int(context["packet_bits"].size),
+                    puncture_mask,
+                )
+                decoded_errors = int(
+                    np.count_nonzero(
+                        decoded_packet != context["packet_bits"]
+                    )
+                )
+                crc_ok = verify_crc16(decoded_packet)
+                measured_rb = pilot_cqi_by_site[site_index, user_index, :]
+                finite_cqi = measured_rb[np.isfinite(measured_rb)]
+                median_cqi = (
+                    float(np.median(finite_cqi))
+                    if finite_cqi.size else float("-inf")
+                )
+                site_candidates.append(
+                    {
+                        "site_index": site_index,
+                        "decoded_bits": int(decoded_packet.size),
+                        "decoded_errors": decoded_errors,
+                        "crc_ok": bool(crc_ok),
+                        "median_pilot_cqi_db": median_cqi,
+                    }
+                )
+
+            passing_candidates = [
+                candidate for candidate in site_candidates if candidate["crc_ok"]
+            ]
+            crc_sites_passed = len(passing_candidates)
+            selected_candidate = (
+                max(
+                    passing_candidates,
+                    key=lambda candidate: (
+                        -int(candidate["decoded_errors"]),
+                        float(candidate["median_pilot_cqi_db"]),
+                    ),
+                )
+                if passing_candidates
+                else next(
+                    (
+                        candidate
+                        for candidate in site_candidates
+                        if candidate["site_index"] == primary_site
+                    ),
+                    max(
+                        site_candidates,
+                        key=lambda candidate: candidate["median_pilot_cqi_db"],
+                    ),
+                )
             )
-            decoded_count = int(decoded_packet.size)
-            decoded_errors = int(
-                np.count_nonzero(decoded_packet != context["packet_bits"])
-            )
-            crc_ok = verify_crc16(decoded_packet)
-            packet_delivered = bool(crc_ok)
+            selected_site = int(selected_candidate["site_index"])
+            selected_sites_for_packet[user_index] = selected_site
             crc_packets_tested += 1
-            crc_packets_passed += int(packet_delivered)
-            fec_decoded_bits += decoded_count
-            fec_bit_errors += decoded_errors
+            crc_packets_passed += int(bool(passing_candidates))
+            decoded_count = int(selected_candidate["decoded_bits"])
+            decoded_errors = int(selected_candidate["decoded_errors"])
+            crc_ok: bool | None = bool(passing_candidates)
+            packet_delivered = bool(passing_candidates)
+        else:
+            selected_site = primary_site
+            selected_sites_for_packet[user_index] = selected_site
+            crc_sites_passed = 0
+            decoded_count = 0
+            decoded_errors = 0
+            crc_ok = None
+            packet_delivered = False
+
+        count = int(user_bit_counts[selected_site, user_index])
+        errors = int(user_bit_errors[selected_site, user_index])
+        symbol_count = int(user_symbol_counts[selected_site, user_index])
+        symbol_errors = int(user_symbol_errors[selected_site, user_index])
+        evm = sqrt(
+            user_evm_errors[selected_site, user_index]
+            / max(user_evm_references[selected_site, user_index], 1e-30)
+        )
+        fec_decoded_bits += decoded_count
+        fec_bit_errors += decoded_errors
 
         users.append(
             {
                 "microphone_id": user_index + 1,
                 "residual_cfo_hz": float(cfo_hz_by_user[user_index]),
+                "receiver_site_index": selected_site + 1,
+                "primary_receiver_site_index": primary_site + 1,
+                "receiver_site_count": site_count,
+                "crc_sites_passed": crc_sites_passed,
                 "packet_complete": packet_delivered,
                 "scheduler_packet_complete": scheduler_complete,
                 "packet_crc_tested": scheduler_complete,
@@ -686,27 +790,83 @@ def simulate_sampled_ofdma_frame(
                     (
                         int(context["packet_bits"].size) + FEC_TAIL_BITS
                     ) / int(context["coded_bit_count"])
-                    if scheduler_complete and int(context["coded_bit_count"]) else None
+                    if scheduler_complete and int(context["coded_bit_count"])
+                    else None
                 ),
                 "fec_decoded_bits": decoded_count,
                 "fec_bit_errors": decoded_errors,
-                "fec_ber": decoded_errors / decoded_count if decoded_count else 0.0,
+                "fec_ber": (
+                    decoded_errors / decoded_count if decoded_count else 0.0
+                ),
                 "completion_latency_ms": schedule_row["completion_latency_ms"],
                 "resource_units_allocated": schedule_row["resource_units_allocated"],
                 "data_bits_tested": count,
                 "data_bit_errors_pre_fec": errors,
                 "raw_ber_pre_fec": errors / count if count else 0.0,
-                "data_symbols_tested": int(user_symbol_counts[user_index]),
-                "data_symbol_errors": int(user_symbol_errors[user_index]),
+                "data_symbols_tested": symbol_count,
+                "data_symbol_errors": symbol_errors,
                 "evm_rms": evm if count else 0.0,
             }
+        )
+
+    for block_row in block_rows:
+        user_index = int(block_row["microphone_id"]) - 1
+        block_row["selected_for_packet"] = (
+            int(block_row["receiver_site_index"])
+            == int(selected_sites_for_packet[user_index]) + 1
         )
 
     crc_packet_success_rate = (
         crc_packets_passed / crc_packets_tested if crc_packets_tested else 0.0
     )
     packet_delivery_rate = crc_packets_passed / config.microphones
-
+    selected_user_indices = np.arange(config.microphones)
+    data_bits_tested = int(
+        np.sum(user_bit_counts[selected_sites_for_packet, selected_user_indices])
+    )
+    data_bit_errors = int(
+        np.sum(user_bit_errors[selected_sites_for_packet, selected_user_indices])
+    )
+    data_symbols_tested = int(
+        np.sum(user_symbol_counts[selected_sites_for_packet, selected_user_indices])
+    )
+    data_symbol_errors = int(
+        np.sum(user_symbol_errors[selected_sites_for_packet, selected_user_indices])
+    )
+    evm_error_energy = float(
+        np.sum(user_evm_errors[selected_sites_for_packet, selected_user_indices])
+    )
+    evm_reference_energy = float(
+        np.sum(user_evm_references[selected_sites_for_packet, selected_user_indices])
+    )
+    channel_error_energy_total = float(
+        np.sum(
+            channel_error_energy[
+                selected_sites_for_packet, selected_user_indices
+            ]
+        )
+    )
+    channel_reference_energy_total = float(
+        np.sum(
+            channel_reference_energy[
+                selected_sites_for_packet, selected_user_indices
+            ]
+        )
+    )
+    pilot_error_energy_total = float(
+        np.sum(
+            pilot_error_energy[
+                selected_sites_for_packet, selected_user_indices
+            ]
+        )
+    )
+    pilot_reference_energy_total = float(
+        np.sum(
+            pilot_reference_energy[
+                selected_sites_for_packet, selected_user_indices
+            ]
+        )
+    )
     total_elements = pilot_resource_elements + data_resource_elements
     pilot_fraction = pilot_resource_elements / total_elements if total_elements else 0.0
     pilot_cqi_matrix = np.full(
@@ -743,8 +903,8 @@ def simulate_sampled_ofdma_frame(
         pilot_resource_elements=pilot_resource_elements,
         data_resource_elements=data_resource_elements,
         pilot_overhead_fraction=pilot_fraction,
-        channel_estimation_nmse=channel_error_energy / max(channel_reference_energy, 1e-30),
-        pilot_estimation_nmse=pilot_error_energy / max(pilot_reference_energy, 1e-30),
+        channel_estimation_nmse=channel_error_energy_total / max(channel_reference_energy_total, 1e-30),
+        pilot_estimation_nmse=pilot_error_energy_total / max(pilot_reference_energy_total, 1e-30),
         per_user=users,
         resource_block_estimates=block_rows,
         pilot_cqi_snr_db_by_user_rb=pilot_cqi_matrix,
