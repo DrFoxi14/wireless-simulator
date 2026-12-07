@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     with users_path.open("w", newline="", encoding="utf-8") as handle:
         fieldnames = [
             "microphone_id",
+            "residual_cfo_hz",
             "packet_complete",
             "scheduler_packet_complete",
             "packet_crc_tested",
@@ -115,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         "pilot_estimation_nmse": result.pilot_estimation_nmse,
         "evm_rms": result.evm_rms,
         "cyclic_prefix_margin_samples": result.cyclic_prefix_margin_samples,
+        "residual_cfo_std_hz": config.residual_cfo_std_hz,
         "mcs_distribution": result.schedule.mcs_distribution,
     }
     print(json.dumps(console_summary, indent=2, allow_nan=False))
