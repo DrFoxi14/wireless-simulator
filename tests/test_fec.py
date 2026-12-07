@@ -152,3 +152,25 @@ def test_soft_viterbi_uses_reliability_when_hard_viterbi_fails():
     )
     assert not np.array_equal(hard_decoded, packet)
     np.testing.assert_array_equal(soft_decoded, packet)
+
+
+
+@pytest.mark.parametrize("rate", [0.50, 0.667, 0.75, 0.90])
+def test_soft_viterbi_round_trip_with_puncturing(rate):
+    rng = np.random.default_rng(7721 + int(rate * 1000))
+    packet = rng.integers(0, 2, size=311, dtype=np.uint8)
+    steps = packet.size + 6
+    transmitted_count = int(round(steps / rate))
+    encoded, mask, coded_length = convolutional_encode_rate_matched(
+        packet,
+        transmitted_count,
+    )
+    assert mask is not None
+    llrs = 10.0 * (1.0 - 2.0 * encoded[:coded_length].astype(float))
+
+    decoded = viterbi_decode_rate_matched_soft(
+        llrs,
+        packet.size,
+        mask,
+    )
+    np.testing.assert_array_equal(decoded, packet)
