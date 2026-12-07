@@ -33,12 +33,13 @@
 - Adaptive resource-grid scheduler that records useful delivery, failed CQI-driven allocations and packet deadline misses.
 - Reproducible 6 MHz and 8 MHz configurations with per-user and per-resource-block CSV output.
 
-## v0.5 — Sampled waveform-level WMAS/OFDM scheduler (next)
+## v0.5 — Sampled OFDM waveform and pilot receiver (implemented, limited)
 
-- Map the tested deterministic TDMA frame and adaptive OFDMA grid onto sampled complex-baseband bursts.
-- Add IFFT/FFT, explicit pilot resource elements, cyclic-prefix insertion/removal and channel estimation.
-- Model feedback latency, channel aging, CFO/sample-clock tracking and frequency hopping.
-- Compare pilot-derived CQI with the current idealized/noisy CQI abstraction.
+- Sampled multiuser complex-baseband OFDM frame with IFFT/FFT and cyclic-prefix insertion/removal.
+- Explicit pilot resource elements, LS channel estimates, linear interpolation and per-resource-block equalization.
+- Raw QAM bit-error rate, EVM and channel-estimation NMSE measurement.
+- Deterministic 6 MHz and 8 MHz full-scale reference experiments in CI.
+- Pilot-derived CQI feedback, feedback latency, channel aging, CFO/sample-clock tracking and frequency hopping remain next.
 - Add time-varying frequency-selective fading, packet error and outage curves at 32, 64, 128, 256, 500 and 1,000 devices.
 
 ## v0.6 — Audio transport and quality
